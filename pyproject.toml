@@ -31,3 +31,38 @@ Documentation = "https://github.com/andrew-l-miller/gwosc#readme"
 
 [tool.hatch.build.targets.wheel]
 packages = ["create_sfdbs", "make_sfts"]
+exclude = [
+    "*.ipynb",
+    ".ipynb_checkpoints",
+    "make_sfts/data",
+    "*.gwf",
+    "*.o",
+    "*.a",
+    "*.out",
+    "*.lib",
+    "__pycache__",
+    "create_sfdbs/Pss_Fr_vPUBLIC",
+    "make_sfts/*.ffl",
+    "make_sfts/*.cache",
+    "make_sfts/filesdone.txt",
+    "create_sfdbs/segs*.txt",
+    "**/.gitignore",
+]
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "*.ipynb",
+    ".ipynb_checkpoints",
+    "make_sfts/data",
+    "*.gwf",
+    "*.o",
+    "*.a",
+    "*.out",
+    "*.lib",
+    "__pycache__",
+    "create_sfdbs/Pss_Fr_vPUBLIC",
+    "make_sfts/*.ffl",
+    "make_sfts/*.cache",
+    "make_sfts/filesdone.txt",
+    "create_sfdbs/segs*.txt",
+    "**/.gitignore",
+]
