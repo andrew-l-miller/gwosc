@@ -2,9 +2,10 @@
 import argparse
 from dataclasses import asdict
 import json
+import logging
 
 from .creation import create_sfdb, make_ffl, make_input_file
-from .segments import convert_sciseg_file
+from .segments import convert_sciseg_file, resolve_segments, export_segments
 from .sfdb import index_sfdb, validate_sfdb, verify_roundtrip
 
 
@@ -23,6 +24,21 @@ def main(argv=None):
     p = sub.add_parser("segments", help="Convert science segments to C input format")
     p.add_argument("input")
     p.add_argument("output")
+    p = sub.add_parser("download-segments", help="Resolve local science segments or download from GWOSC")
+    p.add_argument("run")
+    p.add_argument("detector", choices=["H1", "L1", "V1", "K1"])
+    p.add_argument("--gps-start", type=int)
+    p.add_argument("--gps-end", type=int)
+    p.add_argument("--flag", default="CW_CAT1")
+    p.add_argument("--dataset")
+    p.add_argument("--segment-dir", default="segments")
+    p.add_argument("--cache-dir")
+    p.add_argument("--local-file")
+    p.add_argument("--local-coverage", nargs=2, type=int, metavar=("START", "END"))
+    p.add_argument("--local-flag")
+    p.add_argument("--offline", action="store_true")
+    p.add_argument("--public-only", action="store_true")
+    p.add_argument("--output", help="Export a new two-column file and provenance sidecar")
     p = sub.add_parser("make-input", help="Create the C generator's input file")
     for name in ("detector", "ffl", "segments", "channel", "output"):
         p.add_argument(name)
@@ -48,6 +64,22 @@ def main(argv=None):
         make_ffl(a.directory, a.output, a.detector, a.absolute)
     elif a.command == "segments":
         convert_sciseg_file(a.input, a.output)
+    elif a.command == "download-segments":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        result = resolve_segments(a.run, a.detector, a.gps_start, a.gps_end,
+                                  flag=a.flag, dataset=a.dataset,
+                                  segment_dir=a.segment_dir, cache_dir=a.cache_dir,
+                                  local_file=a.local_file, local_coverage=a.local_coverage,
+                                  local_flag=a.local_flag, offline=a.offline,
+                                  public_only=a.public_only)
+        print(f"Source: {result.source} ({result.flag}) | {result.path}")
+        print(f"Coverage: [{result.start}, {result.end}) | "
+              f"{len(result.segments)} science segments | "
+              f"{result.livetime:,} s livetime")
+        if a.output:
+            print(f"Exported: {export_segments(result, a.output)}")
+        elif result.source != "local":
+            print("Use --output to export a two-column science-segment file.")
     elif a.command == "make-input":
         make_input_file(a.detector, a.ffl, a.segments, a.channel, a.output,
                         a.subsample, a.nsamples, a.overlap, a.window)
