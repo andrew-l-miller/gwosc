@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "gwosc-cw"
-version = "0.0.1"
+version = "0.0.2"
 license = "MIT"
 authors = [
   { name = "Andrew L. Miller", email = "andrew.miller.ligo@gmail.com" },
@@ -14,8 +14,7 @@ readme = "README.md"
 requires-python = ">=3.8"
 dependencies = [
     "numpy",
-    "matplotlib",
-    "pyhough",
+    "requests",
 ]
 
 classifiers = [
@@ -24,13 +23,20 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
+[project.optional-dependencies]
+analysis = ["matplotlib", "jupyter"]
+test = ["pytest"]
+
+[project.scripts]
+gwosc-cw = "gwosc_cw.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/andrew-l-miller/gwosc"
 Issues = "https://github.com/andrew-l-miller/gwosc/issues"
 Documentation = "https://github.com/andrew-l-miller/gwosc#readme"
 
 [tool.hatch.build.targets.wheel]
-packages = ["create_sfdbs", "make_sfts"]
+packages = ["gwosc_cw", "create_sfdbs", "make_sfts"]
 exclude = [
     "*.ipynb",
     ".ipynb_checkpoints",

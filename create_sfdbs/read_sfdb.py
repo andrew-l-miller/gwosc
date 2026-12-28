@@ -24,11 +24,11 @@ def _read_exact(f: BinaryIO, nbytes: int) -> bytes:
     return b
 
 
-def _read_scalar(f: BinaryIO, dtype: np.dtype) -> Any:
+def _read_scalar(f: BinaryIO, dtype: np.dtype, *, allow_eof=False) -> Any:
     """Read one scalar of dtype from file (little-endian assumed)."""
     dt = np.dtype(dtype)
     b = f.read(dt.itemsize)
-    if len(b) == 0:
+    if len(b) == 0 and allow_eof:
         return None  # signals EOF at block start (matches MATLAB count==0)
     if len(b) != dt.itemsize:
         raise EOFError("Unexpected EOF while reading scalar")
@@ -80,11 +80,14 @@ def sfdb_read_an_FFT(
     i32 = np.dtype(endian + "i4")
 
     # --- read endian marker (double) ---
-    endian_val = _read_scalar(fid, f64)
+    endian_val = _read_scalar(fid, f64, allow_eof=True)
     if endian_val is None:
         # end of file at block start
         h.eof = 1
         return 0, 0, 0, 0
+
+    if endian_val != 1.0:
+        raise ValueError("Invalid SFDB endian marker; check byte order")
 
     # populate header fields
     hd: Dict[str, Any] = {"eof": 0, "endian": float(endian_val)}
@@ -142,7 +145,20 @@ def sfdb_read_an_FFT(
 
     # --- tps / sps ---
     ltps = int(hd["red"])
-    if int(hd.get("lavesp", 0)) > 0:
+    lsps = int(hd.get("lavesp", 0))
+    if ltps <= 0 or hd["nsamples"] <= 0 or lsps < 0:
+        raise ValueError("Invalid SFDB array lengths")
+    # Check the complete payload before reading or skipping it (seek alone
+    # can legally go beyond EOF). SFDB files are seekable binary streams.
+    payload_bytes = 4 * ((2 * lsps if lsps else ltps + hd["nsamples"] // ltps)
+                         + 2 * hd["nsamples"])
+    pos = fid.tell()
+    fid.seek(0, 2)
+    remaining = fid.tell() - pos
+    fid.seek(pos)
+    if remaining < payload_bytes:
+        raise EOFError("Truncated SFDB payload")
+    if lsps > 0:
         lsps = int(hd["lavesp"])
         tps = _read_array(fid, f32, lsps).astype(np.float32, copy=False)
     else:
@@ -162,8 +178,7 @@ def sfdb_read_an_FFT(
     else:
         cdat = _read_array(fid, f32, n2).astype(np.float32, copy=False)
         # interleaved -> complex
-        sft = cdat[0:n2:2] + 1j * cdat[1:n2:2]
-        sft = sft.astype(np.complex64, copy=False)
+        sft = cdat.view(np.complex64).copy()
 
     # package header into dataclass-like object (keeping MATLAB field names)
     sfdb_header = SFDBheader()
