@@ -87,9 +87,18 @@ def main(argv=None):
     p.add_argument("--sft-duration", type=int, default=1800)
     p.add_argument("--accounting-group", required=True)
     p.add_argument("--accounting-user", required=True)
-    p.add_argument("--request-cpus", type=int, default=1)
+    p.add_argument("--request-cpus", type=int, default=1, help="CPU cores per job (default 1)")
     p.add_argument("--request-memory", type=int, default=4000, help="RAM per job in MB")
-    p.add_argument("--request-disk", type=int, default=1000, help="Disk per job in MB")
+    p.add_argument("--request-disk", type=int, help="Disk per job in MB (omit to use site default)")
+    p.add_argument("--primary-unix-group", help="Unix group (default: CONDOR_SHARE if set)")
+    spool = p.add_mutually_exclusive_group()
+    spool.add_argument("--spool", dest="spool", action="store_true", default=None,
+                       help="Use condor_submit -spool (automatic with CONDOR_SHARE)")
+    spool.add_argument("--no-spool", dest="spool", action="store_false",
+                       help="Disable automatic spooling")
+    p.add_argument("--schedd", help="HTCondor scheduler name for both queue check and submission")
+    p.add_argument("--check-queue", action="store_true",
+                   help="Check queued jobs even when only preparing files (automatic with --submit)")
     p.add_argument("--batch-name")
     p.add_argument("--max-jobs", type=int, help="Limit this submission to the first N pending days")
     p.add_argument("--online-segments", action="store_true",
@@ -142,6 +151,8 @@ def main(argv=None):
             accounting_group=a.accounting_group, accounting_user=a.accounting_user,
             request_cpus=a.request_cpus, request_memory=a.request_memory,
             request_disk=a.request_disk, batch_name=a.batch_name, max_jobs=a.max_jobs,
+            primary_unix_group=a.primary_unix_group, spool=a.spool,
+            schedd=a.schedd, check_queue=a.check_queue,
             online_segments=a.online_segments, submit=a.submit,
         )
     elif a.command == "index":

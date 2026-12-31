@@ -170,20 +170,49 @@ distinct daily subdirectories to the same analysis output directory.
 
 Days with no complete SFTs are omitted, and existing days are validated
 before being skipped. This means that after a failed campaign you can
-prepare a new submission containing only the remaining days. Wait for
-existing jobs to finish before preparing or submitting the same request again.
+prepare a new submission containing only the remaining days. With `--submit`
+the command also checks the live HTCondor queue before preparing jobs. It
+skips queued, running and held jobs with the same output directory and
+GPS day, including jobs submitted by earlier versions of the command.
+If the queue check fails, submission stops rather than risking duplicates.
+Use `--check-queue` for the same check without submitting.
+
+The check is a snapshot of a single scheduler. Do not launch simultaneous
+submission commands for the same output, or manually submit an old job
+list without checking the queue again.
 
 | Additional option | Meaning |
 |---|---|
 | `--accounting-group`, `--accounting-user` | Your site's job accounting tags (required) |
 | `--request-cpus` | CPU cores per job (default 1) |
 | `--request-memory` | RAM in MB (default 4000) |
-| `--request-disk` | Disk in MB (default 1000) |
+| `--request-disk` | Worker disk in MB (omit to use the site's default) |
+| `--primary-unix-group` | Unix group (defaults to `CONDOR_SHARE` if set) |
+| `--spool`, `--no-spool` | Enable or disable `condor_submit -spool` (automatic if `CONDOR_SHARE` is set) |
+| `--schedd` | Scheduler name for both queue check and submission |
+| `--check-queue` | Check existing queued jobs without submitting |
 | `--batch-name` | Optional name shown in the job queue |
 | `--max-jobs` | Limit preparation to the first N pending days, e.g. 1 for a pilot |
 | `--submit` | Submit the prepared jobs immediately (otherwise only prepare files) |
 
-To submit an already-prepared file manually, replace the path with the one
+CPU, memory and disk requests affect which workers can run a job. For
+these narrowband SFTs, start with one CPU. The disk request is for the
+worker's disk, not for the full strain archive on CVMFS. For example,
+`--request-cpus 1 --request-memory 4000 --request-disk 1000` requests one
+CPU, 4 GB of RAM and approximately 1 GB of disk. Omit the disk option if
+you prefer the cluster's default. To investigate an idle job, use
+`condor_q -better-analyze CLUSTER.PROCESS`.
+
+On CNAF, the `htc` module sets `CONDOR_SHARE` and provides a shell alias
+for `condor_submit`. Python cannot use that alias, so the command reads
+the share automatically, writes `primary_unix_group` into the submit file
+and enables spooling. You can also set the options explicitly, for
+example `--primary-unix-group virgo --spool --schedd sn01-htc.cr.cnaf.infn.it`
+if you belong to the Virgo group. On other clusters, use their own
+settings or leave the CNAF-specific options unset.
+
+To submit an already-prepared file manually, first make sure none of its
+days have since been queued or completed. Replace the path with the one
 printed by the command:
 
 ```bash
