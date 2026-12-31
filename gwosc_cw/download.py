@@ -1,18 +1,43 @@
-"""Public GWOSC frame download helpers; no dependency on PyHough."""
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
-
+import time
 import requests
 
 
+def _retry(operation, attempts=12):
+    for attempt in range(attempts):
+        try:
+            return operation()
+        except requests.RequestException as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status is not None and status not in (408, 429, 500, 502, 503, 504):
+                raise
+            if attempt == attempts - 1:
+                raise
+            delay = min(300, 15 * 2**attempt)
+            if exc.response is not None:
+                header = exc.response.headers.get('Retry-After', '')
+                if header.isdigit():
+                    delay = max(delay, int(header))
+            print(f'Download/request failed: {exc}; retrying in {delay}s', flush=True)
+            time.sleep(delay)
+
+
+def _json(url, session):
+    def get():
+        with session.get(url, timeout=(60, 120)) as response:
+            response.raise_for_status()
+            return response.json()
+    return _retry(get)
+
+
 def fetch_run_gps_times(run):
-    response = requests.get("https://gwosc.org/archive/all/json/", timeout=60)
-    response.raise_for_status()
-    runs = response.json()["runs"]
+    with requests.Session() as session:
+        runs = _json('https://gwosc.org/archive/all/json/', session)['runs']
     if run not in runs:
-        raise ValueError(f"Unknown run {run}; available: {list(runs)}")
-    return runs[run]["GPSstart"], runs[run]["GPSend"]
+        raise ValueError(f'Unknown run: {run}')
+    return runs[run]['GPSstart'], runs[run]['GPSend']
 
 
 def fetch_strain_list(run, detector, gps_start=None, gps_end=None):
@@ -21,51 +46,52 @@ def fetch_strain_list(run, detector, gps_start=None, gps_end=None):
         gps_start = start if gps_start is None else gps_start
         gps_end = end if gps_end is None else gps_end
     if gps_start >= gps_end:
-        raise ValueError("GPS start must precede end")
-    url = f"https://gwosc.org/archive/links/{run}/{detector}/{gps_start}/{gps_end}/json/"
-    response = requests.get(url, timeout=60)
-    response.raise_for_status()
-    return response.json()["strain"]
+        raise ValueError('gps_start must precede gps_end')
+    url = f'https://gwosc.org/archive/links/{run}/{detector}/{gps_start}/{gps_end}/json/'
+    with requests.Session() as session:
+        return _json(url, session)['strain']
 
 
-def download_strain_file(download_url, outdir="./"):
-    """Download to a temporary file, then publish the complete file atomically.
-
-    Existing nonempty files are left intact (not a checksum verification).
-    An empty existing file is treated as interrupted and replaced.
-    """
+def download_strain_file(download_url, outdir='./', *, session=None):
     name = Path(urlsplit(download_url).path).name
-    if not name or name in (".", ".."):
-        raise ValueError("URL has no file name")
+    if not name or name in ('.', '..'):
+        raise ValueError('Invalid filename')
     directory = Path(outdir)
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / name
     if target.is_file() and target.stat().st_size:
+        print(f'Skipping existing file: {name}', flush=True)
         return name
-    temporary = None
-    try:
-        with requests.get(download_url, stream=True, timeout=(30,120)) as response:
-            response.raise_for_status()
-            with NamedTemporaryFile(dir=directory, prefix=".download-", delete=False) as stream:
-                temporary = Path(stream.name)
-                for chunk in response.iter_content(chunk_size=1024*1024):
-                    if chunk:
-                        stream.write(chunk)
-        if temporary.stat().st_size == 0:
-            raise IOError("Empty download")
-        temporary.replace(target)
-    finally:
-        if temporary is not None and temporary.exists():
-            temporary.unlink()
+    if session is None:
+        with requests.Session() as owned:
+            return download_strain_file(download_url, outdir, session=owned)
+
+    def transfer():
+        temporary = None
+        try:
+            print(f'Downloading: {name}', flush=True)
+            with session.get(download_url, stream=True, timeout=(60, 120), headers={'Accept-Encoding': 'identity'}) as response:
+                response.raise_for_status()
+                with NamedTemporaryFile(dir=directory, prefix='.download-', delete=False) as stream:
+                    temporary = Path(stream.name)
+                    for chunk in response.iter_content(chunk_size=1024*1024):
+                        if chunk:
+                            stream.write(chunk)
+                size = temporary.stat().st_size
+                expected = response.headers.get('Content-Length')
+                if not size or (expected and not response.headers.get('Content-Encoding') and size != int(expected)):
+                    raise requests.exceptions.ChunkedEncodingError(f'Incomplete download: {name}')
+            temporary.replace(target)
+        finally:
+            if temporary is not None and temporary.exists():
+                temporary.unlink()
+    _retry(transfer)
     return name
 
 
-def download_gwf(channel="O3b_4KHZ_R1", detector="H1", save_dir="./data/",
-                 gps_start=None, gps_end=None):
-    """Resume based on actual files in save_dir, not a global filesdone.txt."""
-    files = fetch_strain_list(channel, detector, gps_start, gps_end)
-    print(f"Found {len(files)} entries")
-    for entry in files:
-        if entry["format"] == "gwf":
-            print(f"Frame: {entry['url']}")
-            download_strain_file(entry["url"], save_dir)
+def download_gwf(channel='O3b_4KHZ_R1', detector='H1', save_dir='./data/', gps_start=None, gps_end=None):
+    files = [entry for entry in fetch_strain_list(channel, detector, gps_start, gps_end) if entry['format'] == 'gwf']
+    print(f'Found {len(files)} GWF files', flush=True)
+    with requests.Session() as session:
+        for entry in files:
+            download_strain_file(entry['url'], save_dir, session=session)

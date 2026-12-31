@@ -3,3 +3,7 @@ build/
 *.egg-info/
 __pycache__/
 .ipynb_checkpoints/
+# Downloaded or generated SFDB and SFT data
+*.SFDB09
+*.part
+*.[sS][fF][tT]
