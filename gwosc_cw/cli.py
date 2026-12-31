@@ -57,6 +57,20 @@ def main(argv=None):
     p.add_argument("--gps-start", type=int)
     p.add_argument("--gps-end", type=int)
 
+    p = sub.add_parser("make-sfts", help="Create hardware-injection SFTs from existing public frames")
+    p.add_argument("run")
+    p.add_argument("detector", choices=["H1", "L1"])
+    p.add_argument("--gps-start", type=int, required=True)
+    p.add_argument("--days", type=int, default=1)
+    p.add_argument("--frame-dir", required=True)
+    p.add_argument("--cache-dir", default="segments/.gwosc-cache")
+    p.add_argument("--outdir")
+    p.add_argument("--start-freq", type=float, default=145.0)
+    p.add_argument("--band", type=float, default=1.0)
+    p.add_argument("--sft-duration", type=int, default=1800)
+    p.add_argument("--online-segments", action="store_true",
+                   help="Allow GWOSC segment queries if no covering cache exists")
+
     a = parser.parse_args(argv)
     if a.command == "create":
         create_sfdb(a.input_file, a.executable, workdir=a.workdir)
@@ -86,6 +100,14 @@ def main(argv=None):
     elif a.command == "download":
         from .download import download_gwf
         download_gwf(a.channel, a.detector, a.directory, a.gps_start, a.gps_end)
+    elif a.command == "make-sfts":
+        from .sfts import make_sfts_from_frames
+        days = make_sfts_from_frames(a.run, a.detector, a.gps_start, a.days,
+                                     a.frame_dir, cache_dir=a.cache_dir,
+                                     outdir=a.outdir, start_freq=a.start_freq,
+                                     band=a.band, sft_duration=a.sft_duration,
+                                     offline=not a.online_segments)
+        print(f"Completed {len(days)} daily directories in {days[0].parent}")
     elif a.command == "index":
         print(json.dumps([asdict(e) for e in index_sfdb(a.path,endian="<" if a.endian=="little" else ">")]))
     elif a.command == "roundtrip":
