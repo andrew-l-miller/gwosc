@@ -1,148 +1,115 @@
 # gwosc-cw
 
-Standalone tools for preparing gravitational-wave data for CW searches.
-This is Andrew Miller's package, **not** the official GWOSC Python API
-(`gwosc`). The distribution is `gwosc-cw`; its public Python namespace is
-`gwosc_cw`. It does not depend on PyHough.
+Tools for turning gravitational-wave strain data into Fourier transforms that
+can be used in searches for continuous waves and other long-duration signals.
+
+This repository is mainly the data-preparation stage of a search. To construct
+peakmaps, perform a Hough transform or select candidates, use [PyHough](https://github.com/andrew-l-miller/pyhough)
+or other search software.
+
+The input is usually a collection of Gravitational-Wave Frame (GWF) files
+from the [Gravitational Wave Open Science Center (GWOSC)](https://gwosc.org/).
+Each frame contains time-domain strain measurements from a detector, such as
+LIGO Hanford (H1) or Livingston (L1).
+
+This is an independent package, not the official GWOSC Python API. The
+package is installed as `gwosc-cw` and imported in Python as `gwosc_cw`.
+It does not depend on PyHough.
+
+## Which type of Fourier transform do I need?
+
+Both workflows start with strain, choose usable observing times, and divide
+the data into stretches to which a Fourier transform is applied. They differ
+in how the data are processed and stored.
+
+| | SFT (Short Fourier Transform) | SFDB (Short Fourier Transform Database) |
+|---|---|---|
+| File format | Standard LALSuite `.sft` | `.SFDB09`, used by Frequency-Hough analyses |
+| Production code | LALSuite | Original C Frequency-Hough data-preparation code |
+| Main command | `gwosc-cw make-sfts` | `gwosc-cw create` |
+| Contents | Complex Fourier coefficients and basic metadata | Complex Fourier coefficients, noise estimates, normalization and detector position/velocity |
+| Typical use | Narrowband CW searches, hardware injections, LALSuite-based analyses | Searches that use SFDBs and their stored noise and detector information |
+| Instructions | [Create SFTs](make_sfts/README.md) | [Create SFDBs](create_sfdbs/README.md) |
+
+An SFDB can contain many FFT records. The two formats are not directly
+interchangeable: choose the format expected by your search software.
 
 ## Installation
 
-From this repository:
+Clone this repository and install the Python package in your environment:
 
 ```bash
+git clone https://github.com/andrew-l-miller/gwosc.git
+cd gwosc
 python -m pip install -e .
-# optional plotting/notebooks or tests:
+gwosc-cw --help
+```
+
+The Python package requires NumPy and Requests. The two production workflows
+have additional requirements:
+
+- **SFTs:** LALSuite, including the `lalpulsar_MakeSFTs` executable and the
+  `lalpulsar` Python bindings. See the [SFT instructions](make_sfts/README.md).
+- **SFDBs:** a compiled version of the original C code, with compatible
+  FrameL and ephemeris resources. The C source is included in this repository
+  but is not installed by pip. See the [SFDB instructions](create_sfdbs/README.md).
+
+Plotting, notebooks and tests are optional:
+
+```bash
 python -m pip install -e '.[analysis,test]'
 ```
 
-Once released on PyPI: `python -m pip install gwosc-cw`.
-Legacy imports such as `from create_sfdbs.read_sfdb import sfdb_read_an_FFT`
-and `from make_sfts.utils import make_sfts` remain supported.
+A package installation from PyPI is also possible once that version has been
+published. It does not supply the C executable.
 
-## Production SFDB creation from GWOSC strain
+## What a typical workflow looks like
 
-The original C engine is still the production backend: it handles science
-segments, resampling, conditioning, windowing, spectral estimates and
-detector ephemerides. Clone this repository to obtain its C source and
-read `create_sfdbs/Pss_Fr_vPUBLIC/README/INSTRUCTIONS` for the platform-specific
-build. The existing `compila RELATIVE` command needs compatible FrameL and
-other dependencies; use a known-working executable for your platform.
-Precompiled objects, the C tree and notebooks are not installed by pip.
+1. Choose the detector, observing run and GPS start/end times.
+2. Obtain the data-quality segments that define which times to analyse.
+3. Download public strain frames or read the existing files on a computing
+   cluster, for example through CVMFS.
+4. Generate SFTs or SFDBs and validate the output.
+5. Use the resulting Fourier transforms in the search software.
 
-Example (choose the archive channel, GPS range, detector and paths appropriate
-to the data you are using):
+The detailed guides take you through each step, with a complete command-line
+example and Python function calls where useful. The SFT guide also explains
+how to avoid manually downloading strain when GWOSC frames are mounted on
+CVMFS.
 
-```bash
-gwosc-cw download O3b_4KHZ_R1 H1 ./data --gps-start 1264525312 --gps-end 1264550417
-gwosc-cw make-ffl ./data H1.ffl --detector H1 --absolute
-gwosc-cw segments science_H1.txt science_H1_c.txt
-gwosc-cw make-input H1 "$PWD/H1.ffl" "$PWD/science_H1_c.txt" H1:GWOSC-4KHZ_R1_STRAIN H1.input
-gwosc-cw create H1.input --executable /path/to/crea_sfdb.out --workdir /path/to/working-directory
-gwosc-cw validate /path/to/output.SFDB09
-gwosc-cw roundtrip /path/to/output.SFDB09
-gwosc-cw index /path/to/output.SFDB09 > index.json
-```
+Start with one day of data before processing an entire observing run.
 
-Science segments are a two-column GPS start/end file supplied by the user.
-The generated C input is identical to the existing 16-line template, with
-the same default window (5), FFT length (4194304 samples) and 50% overlap.
-The working directory must contain any resources needed by the executable;
-it controls where C relative paths and outputs resolve. Download resumes
-based on nonempty files in the requested directory; this is not a checksum
-verification of existing downloads.
+## Science segments and reproducibility
 
-The LALSuite SFT generation adapter remains available as
-`from gwosc_cw.sfts import make_sfts, make_cache_file` and requires
-`lalpulsar_MakeSFTs` separately.
+A science segment is a GPS time interval during which the data satisfy a
+chosen quality requirement. Data availability, science-mode flags and
+hardware-injection flags have different meanings; choose the one appropriate
+for your analysis.
 
-## Obtain science segments (local first)
-
-Use the preparation command before starting a search or creating SFDBs:
+The command `gwosc-cw download-segments` can use an existing local segment
+file, a cached GWOSC result, or fetch the requested interval from GWOSC.
+For example:
 
 ```bash
-gwosc-cw download-segments O4c H1 --segment-dir ./segments --output ./segments/ScienceH_O4c.txt
-gwosc-cw download-segments O4c L1 --segment-dir ./segments --output ./segments/ScienceL_O4c.txt
+gwosc-cw download-segments O3a H1 \
+    --dataset O3a_4KHZ_R1 --flag DATA --public-only \
+    --gps-start 1238770818 --gps-end 1238857218
 ```
 
-The resolver looks for conventional `ScienceH_O4c.txt` and
-`segsH1AnalysisReadyMinusVetoes_...` files for the requested detector/run,
-then a cache covering the requested range, then queries GWOSC for the
-**entire** range. No partial masks are joined. It uses the dataset-specific
-official public Timeline API directly with the existing requests dependency.
+The default cache is `segments/.gwosc-cache/`. A cache covering a larger
+interval can be reused for a smaller request. To use exactly the public
+flags, specify `--public-only`; `--offline` refuses to contact GWOSC if
+there is no covering cache or permitted local file. Prepare these files
+once before submitting many jobs to a computing cluster.
 
-- Default flag: `CW_CAT1`; `--flag DATA` or an explicit detector-specific flag
-  is also supported. To obtain the actual public flag rather than a local
-  science mask, use `--public-only`. Other flags do not automatically use
-  legacy science files: their definition must match.
-- O4a/b/c default to their public 4 kHz archive spans (O4a/b include early
-  released engineering data); set both `--gps-start` and `--gps-end` to
-  restrict the analysis. Other runs require explicit bounds and `--dataset`.
-- A legacy file without metadata is assumed complete only between its first
-  and last good segment; this cannot establish run-boundary coverage or
-  detect omissions within the file. A generic local file is labeled
-  `local-science`, not falsely identified as GWOSC CAT1.
-- If you know the local file covers the full request including non-science
-  gaps, specify `--local-file` and `--local-coverage START END`. A known
-  local LVK science mask may differ from public CAT1; its source remains
-  visible in the output.
-- The cache in `segments/.gwosc-cache/` records dataset, flag and query
-  coverage, including empty valid masks. A wider cached query can serve a
-  smaller request. `--offline` prohibits network access and fails when no
-  covering mask is available.
-- `--output` exports a new two-column file plus a JSON sidecar containing
-  provenance, query coverage and file hash. Existing files are never
-  overwritten. If the desired output already exists, omit `--output` to
-  inspect the resolved source or choose a different filename.
+To export a two-column segment list, use `--output PATH`. An accompanying
+JSON file records the source, flag, coverage and checksum. Existing exports
+are not overwritten. See the [SFDB guide](create_sfdbs/README.md#using-existing-science-segments)
+for working with existing LVK science masks, which may differ from public
+GWOSC flags.
 
-For O4c the public H1 mask includes nine seconds of out-of-observing data
-around GW250207_115645, unlike the LVK AnalysisReadyMinusVetoes mask.
-This difference is **not** silently removed. The L1 masks were identical.
-For the exact LVK analysis, explicitly select the LVK file and its known
-coverage:
-
-```bash
-gwosc-cw download-segments O4c H1 --offline --segment-dir ./segments \
-  --local-file ./segments/segsH1AnalysisReadyMinusVetoes_O4_C00_ged0130e8.txt \
-  --local-coverage 1422118818 1447516818 --output ./segments/ScienceH_O4c.txt
-```
-
-Python users can use `gwosc_cw.segments.resolve_segments` and
-`export_segments`; `merge_segments` and `intersect_segments` implement
-interval union and H1/L1 intersections. Existing segment readers and
-SFDB creation/search entry points are unchanged; the resolver is opt-in
-and must not be called separately by every CNAF worker.
-
-## Read, write, index SFDB09
-
-```python
-from gwosc_cw.sfdb import iter_sfdb, write_sfdb_record, index_sfdb
-
-# Copy records (with their original physical metadata and spectra).
-with open("copy.SFDB09", "xb") as output:
-    for header, tps, sps, fft in iter_sfdb("original.SFDB09"):
-        write_sfdb_record(output, header, tps, sps, fft)
-
-entries = index_sfdb("copy.SFDB09")
-print(entries[0])
-```
-
-The roundtrip command compares each record against its original binary bytes
-without writing another file. Run it on your actual C-generated H1/L1 SFDBs.
-
-The native writer is for prepared modern interferometer FFTs. It preserves the
-binary SFDB09 layout, including GPS seconds/nanoseconds, stored TPS/SPS,
-normalization, detector position and velocity. Supply real metadata; no
-ephemerides or AR spectra are synthesized. It supports both endian orders.
-Legacy resonant-bar layouts are not supported by the writer. Direct conversion
-of LAL SFT files requires additional spectral/metadata preparation.
-
-For prepared, gap-free real strain, `gwosc_cw.sfts.fft_from_strain` gives the
-raw positive-frequency FFT, excluding the Nyquist bin, and the normalization
-factors. For interior bins the one-sided amplitude spectral density is
-`sqrt(2)*normd*normw*abs(fft)`. This helper is not a replacement for C
-conditioning, AR estimation, calibration, Doppler metadata or gap handling.
-Use the C backend to generate real O4c production SFDBs until independently
-validated against it.
+Legacy imports, including `create_sfdbs.read_sfdb` and
+`make_sfts.utils`, remain available.
 
 ## Testing and releases
 
@@ -154,14 +121,15 @@ python -m build
 python -m twine check --strict dist/*
 ```
 
-Tests cover independent C-format byte fixtures, endianness, record offsets,
-truncation detection, physical FFT normalization, mocked downloading and C
-invocation. They do not assert equality of a new strain-to-SFDB algorithm
-against real MATLAB/C recordings. GitHub Actions tests the installed wheel;
-the manual release workflow builds by default and publishes only when
-explicitly enabled. Configure PyPI Trusted Publishing for this repository
-and `release.yml` with environment `pypi` before publishing. Ensure the
-version in pyproject.toml has not already been released.
+The tests cover the SFDB09 binary format, FFT normalization, segment handling,
+and mocked frame downloads and production commands. They do not by themselves
+establish that two production FFT algorithms are scientifically equivalent.
+Validate actual outputs from LALSuite and the C generator before using them
+in a search.
 
-When developing PyHough, install both checkouts in one environment. Publish
-GWOSC-CW before releasing PyHough versions that require its new namespace.
+GitHub Actions tests the installed wheel. The manual release workflow builds
+by default and publishes only when explicitly enabled. Configure PyPI Trusted
+Publishing for this repository and `release.yml` with environment `pypi`;
+ensure the version in `pyproject.toml` has not already been released.
+Publish GWOSC-CW before releasing any PyHough version that requires its new
+namespace.
