@@ -39,19 +39,20 @@ interchangeable: choose the format expected by your search software.
 These Jupyter notebooks take you through data preparation and, for SFDBs,
 show how the resulting Fourier transforms can be used in a search. Click
 a tutorial title to view the notebook on GitHub, or open it in Google Colab
-to work through it interactively.
+to work through it interactively. All four notebooks live in [tutorials/](tutorials/) and
+install the Python dependencies automatically in Colab. For local use, installation
+is optional.
 
 | Tutorial | What you will learn | Google Colab |
 |---|---|---|
-| [Generate and inspect SFTs](make_sfts/make_SFTs.ipynb) | Download GWOSC strain, generate SFTs with LALSuite, estimate the noise spectrum and inspect spectrograms. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/make_sfts/make_SFTs.ipynb) |
-| [Create and validate SFDBs](create_sfdbs/crea_sfdbs.ipynb) | Prepare GWOSC frames and science segments, create SFDBs with the C code, and check their spectra and noise statistics. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/create_sfdbs/crea_sfdbs.ipynb) |
-| [Recover a continuous wave with the Frequency Hough](create_sfdbs/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) | Inject a CW into real SFDB data, correct for the detector's motion and recover the signal with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/create_sfdbs/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) |
-| [Recover transient signals with the Generalized Frequency Hough](create_sfdbs/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) | Inject an inspiral and a spinning-down transient CW into real SFDB data and search for them with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/create_sfdbs/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) |
+| [Generate and inspect SFTs](tutorials/make_SFTs.ipynb) | Download GWOSC strain, generate SFTs with LALSuite, estimate the noise spectrum and inspect spectrograms. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/make_SFTs.ipynb) |
+| [Create and validate SFDBs](tutorials/crea_sfdbs.ipynb) | Prepare GWOSC frames and science segments, create SFDBs with the C code, and check their spectra and noise statistics. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/crea_sfdbs.ipynb) |
+| [Recover a continuous wave with the Frequency Hough](tutorials/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) | Inject a CW into real SFDB data, correct for the detector's motion and recover the signal with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) |
+| [Recover transient signals with the Generalized Frequency Hough](tutorials/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) | Inject an inspiral and a spinning-down transient CW into real SFDB data and search for them with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) |
 
 Start with the SFT or SFDB creation tutorial, depending on the format you
 need. SFDB production requires a compatible Linux environment and the C
-executable; the two recovery tutorials also require PyHough and existing
-SFDB files.
+executable; the two recovery tutorials use PyHough and download an example SFDB automatically (or use your own file).
 
 ## Installation
 

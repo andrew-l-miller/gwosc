@@ -20,7 +20,7 @@ check the results interactively.
 
 | Tutorial | What you will learn | Google Colab |
 |---|---|---|
-| [Generate and inspect SFTs](make_SFTs.ipynb) | Download GWOSC strain, generate SFTs with LALSuite, estimate the noise spectrum and inspect spectrograms. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/make_sfts/make_SFTs.ipynb) |
+| [Generate and inspect SFTs](../tutorials/make_SFTs.ipynb) | Download GWOSC strain, generate SFTs with LALSuite, estimate the noise spectrum and inspect spectrograms. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/make_SFTs.ipynb) |
 
 The notebook uses PyFstat to read the SFTs. The command-line workflow below
 uses LALSuite and does not require PyFstat.

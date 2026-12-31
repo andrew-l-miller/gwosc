@@ -16,18 +16,18 @@ provides tools for reading and checking the resulting SFDB09 files.
 
 ## Tutorials
 
-Start with the SFDB creation notebook. The next two tutorials show how to
+The SFDB creation notebook shows how to prepare your own data. The next two tutorials show how to
 use the SFDBs to search for injected signals in real detector data.
 
 | Tutorial | What you will learn | Google Colab |
 |---|---|---|
-| [Create and validate SFDBs](crea_sfdbs.ipynb) | Prepare GWOSC frames and science segments, create SFDBs with the C code, and check their spectra and noise statistics. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/create_sfdbs/crea_sfdbs.ipynb) |
-| [Recover a continuous wave with the Frequency Hough](inject_CW_into_SFDBs_and_recover_with_FH.ipynb) | Inject a CW into real SFDB data, correct for the detector's motion and recover the signal with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/create_sfdbs/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) |
-| [Recover transient signals with the Generalized Frequency Hough](injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) | Inject an inspiral and a spinning-down transient CW into real SFDB data and search for them with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/create_sfdbs/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) |
+| [Create and validate SFDBs](../tutorials/crea_sfdbs.ipynb) | Prepare GWOSC frames and science segments, create SFDBs with the C code, and check their spectra and noise statistics. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/crea_sfdbs.ipynb) |
+| [Recover a continuous wave with the Frequency Hough](../tutorials/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) | Inject a CW into real SFDB data, correct for the detector's motion and recover the signal with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) |
+| [Recover transient signals with the Generalized Frequency Hough](../tutorials/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) | Inject an inspiral and a spinning-down transient CW into real SFDB data and search for them with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) |
 
 SFDB creation requires a compatible Linux environment, such as Google Colab,
 and a working C executable. The two recovery notebooks use PyHough and
-require existing SFDB files.
+download an example SFDB automatically; you can also supply your own.
 
 ## 1. Install the Python tools and obtain the C executable
 
