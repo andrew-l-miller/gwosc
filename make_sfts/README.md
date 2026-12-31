@@ -13,6 +13,18 @@ This folder provides a Python adapter to LALSuite's `lalpulsar_MakeSFTs`
 program. You can also generate a whole collection of SFTs directly from the
 command line with `gwosc-cw make-sfts`.
 
+## Tutorial
+
+Work through the notebook to learn how to download strain, create SFTs and
+check the results interactively.
+
+| Tutorial | What you will learn | Google Colab |
+|---|---|---|
+| [Generate and inspect SFTs](make_SFTs.ipynb) | Download GWOSC strain, generate SFTs with LALSuite, estimate the noise spectrum and inspect spectrograms. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/make_sfts/make_SFTs.ipynb) |
+
+The notebook uses PyFstat to read the SFTs. The command-line workflow below
+uses LALSuite and does not require PyFstat.
+
 ## 1. Set up your environment
 
 Follow the [installation instructions](../README.md#installation). You need
@@ -328,8 +340,6 @@ handles nested CVMFS frame directories separately.
 
 The low-level `make_sfts()` supports other window or filter settings and
 `dry_run=True` to print the LALSuite command without executing it.
-The [MakeSFTs notebook](make_SFTs.ipynb) provides another example of using these
-functions interactively.
 
 ## 7. Read the SFTs and search
 
