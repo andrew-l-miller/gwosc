@@ -192,6 +192,11 @@ condor_submit /path/to/daily.sub
 condor_q
 ```
 
+The submit file uses the small installed `gwosc-cw` launcher as its executable,
+rather than the much larger Python binary. This avoids CNAF's 10 MB input
+file limit for the executable. Activate your environment before preparing
+the jobs, and load the site's HTCondor module if required.
+
 The jobs inherit the active environment and do not transfer input files.
 Make sure the Python installation, repository, LALSuite executables, CVMFS,
 cache and output directory are all accessible on worker nodes. This submit

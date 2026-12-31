@@ -4,7 +4,6 @@ from tempfile import mkdtemp
 import re
 import shutil
 import subprocess
-import sys
 
 import numpy as np
 
@@ -53,7 +52,7 @@ def prepare_sft_jobs(run, detector, gps_start, n_days, *,
     cache_dir = Path(cache_dir).expanduser().resolve()
     batch_name = batch_name or f"{label}_{n_days}d"
     for value in (frame_dir, outdir, cache_dir, batch_name, accounting_group,
-                  accounting_user, sys.executable, Path.cwd()):
+                  accounting_user, Path.cwd()):
         _token(value)
 
     def mask(flag):
@@ -88,6 +87,13 @@ def prepare_sft_jobs(run, detector, gps_start, n_days, *,
         pending = pending[:max_jobs]
         print(f"Preparing {len(pending)} jobs (limit {max_jobs})", flush=True)
 
+    # Use the small installed CLI launcher rather than the Python binary:
+    # some pools reject large executable files even on shared filesystems.
+    launcher = shutil.which("gwosc-cw")
+    if launcher is None:
+        raise FileNotFoundError("gwosc-cw is not on PATH; activate the installed environment")
+    launcher = _token(Path(launcher).absolute())
+
     if job_dir is None:
         base = Path("sft_jobs").resolve()
         _token(base)
@@ -110,7 +116,7 @@ def prepare_sft_jobs(run, detector, gps_start, n_days, *,
 
     # All user-supplied arguments are checked above; only our own Condor
     # macros are interpolated into the argument line.
-    args = (f"-m gwosc_cw.cli make-sfts {run} {detector} --gps-start $(gps) --days 1 "
+    args = (f"make-sfts {run} {detector} --gps-start $(gps) --days 1 "
             f"--frame-dir {frame_dir} --cache-dir {snapshot} --outdir {outdir} "
             f"--sft-duration {sft_duration} --start-freq {start_freq} --band {band}")
     sub = job_dir/"daily.sub"
@@ -119,7 +125,7 @@ def prepare_sft_jobs(run, detector, gps_start, n_days, *,
 accounting_group_user = {accounting_user}
 batch_name = {batch_name}
 
-executable = {sys.executable}
+executable = {launcher}
 arguments = {args}
 initialdir = {Path.cwd()}
 

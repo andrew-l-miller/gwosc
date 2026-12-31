@@ -12,6 +12,10 @@ class TestDailySFTJobs(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
+        self.launcher = self.root/"gwosc-cw"
+        which = patch("gwosc_cw.jobs.shutil.which", return_value=str(self.launcher))
+        which.start()
+        self.addCleanup(which.stop)
         self.frames = self.root/"O3a"/"H1"
         self.frames.mkdir(parents=True)
         self.cache = self.root/"cache"
@@ -60,10 +64,12 @@ class TestDailySFTJobs(unittest.TestCase):
             "batch_name = test_batch", "request_memory = 3500MB", "request_disk = 900MB",
             f"--frame-dir {self.frames}", f"--outdir {self.out}",
             f"--cache-dir {self.job/'segments'}", "--gps-start $(gps) --days 1",
+            f"executable = {self.launcher}", "arguments = make-sfts O3a H1",
             "queue gps, expected from", "should_transfer_files = NO",
         ):
             self.assertIn(expected, text)
         self.assertNotIn("--online-segments", text)
+        self.assertNotIn("-m gwosc_cw.cli", text)
 
     def test_submit_is_explicit_and_can_limit_to_one_job(self):
         with patch("gwosc_cw.jobs.subprocess.run") as submit:
@@ -75,6 +81,14 @@ class TestDailySFTJobs(unittest.TestCase):
         next(self.cache.glob("*NO_CW*")).unlink()
         with patch("gwosc_cw.jobs.subprocess.run") as submit:
             with self.assertRaises(FileNotFoundError):
+                self.prepare(submit=True)
+        submit.assert_not_called()
+        self.assertFalse(self.job.exists())
+
+    def test_missing_launcher_fails_before_submission(self):
+        with patch("gwosc_cw.jobs.shutil.which", return_value=None), \
+                patch("gwosc_cw.jobs.subprocess.run") as submit:
+            with self.assertRaisesRegex(FileNotFoundError, "gwosc-cw is not on PATH"):
                 self.prepare(submit=True)
         submit.assert_not_called()
         self.assertFalse(self.job.exists())
