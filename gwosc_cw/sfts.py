@@ -22,6 +22,36 @@ def fft_from_strain(strain, sample_rate, window=None):
             np.sqrt(len(x)/np.dot(w,w)))
 
 
+def _usable_segments(science, off):
+    """Subtract injection-off intervals from the sorted public DATA intervals."""
+    # Subtract injection-off segments, retaining the exact original boundaries.
+    usable = []
+    for a, b in science:
+        cursor = a
+        for x, y in off:
+            if y <= cursor:
+                continue
+            if x >= b:
+                break
+            if cursor < x:
+                usable.append((cursor, x))
+            cursor = max(cursor, y)
+            if cursor >= b:
+                break
+        if cursor < b:
+            usable.append((cursor, b))
+    return usable
+
+
+
+def _daily_stretches(usable, start, end, duration):
+    """Trim selected intervals to complete, non-overlapping SFTs."""
+    from .segments import intersect_segments
+    return [(a, a + (b-a)//duration*duration)
+            for a,b in intersect_segments(usable, [(start,end)])
+            if b-a >= duration]
+
+
 def make_sfts_from_frames(run, detector, gps_start, n_days, frame_dir, *,
                           start_freq=145.0, band=1.0, sft_duration=1800,
                           cache_dir="segments/.gwosc-cache", outdir=None,
@@ -62,22 +92,7 @@ def make_sfts_from_frames(run, detector, gps_start, n_days, frame_dir, *,
                                 public_only=True).segments
 
     science, off = get_mask("DATA"), get_mask("NO_CW_HW_INJ")
-    # Subtract injection-off segments, retaining the exact original boundaries.
-    usable = []
-    for a, b in science:
-        cursor = a
-        for x, y in off:
-            if y <= cursor:
-                continue
-            if x >= b:
-                break
-            if cursor < x:
-                usable.append((cursor, x))
-            cursor = max(cursor, y)
-            if cursor >= b:
-                break
-        if cursor < b:
-            usable.append((cursor, b))
+    usable = _usable_segments(science, off)
 
     pattern = re.compile(rf"{detector[0]}-{detector}_GWOSC_{run}_4KHZ_R1-(\d+)-(\d+)\.gwf")
     frames = []
@@ -97,9 +112,7 @@ def make_sfts_from_frames(run, detector, gps_start, n_days, frame_dir, *,
     completed = []
     for a_day in range(gps_start, gps_end, day):
         b_day = min(a_day + day, gps_end)
-        stretches = [(a, a + (b-a)//sft_duration*sft_duration)
-                     for a,b in intersect_segments(usable, [(a_day,b_day)])
-                     if b-a >= sft_duration]
+        stretches = _daily_stretches(usable, a_day, b_day, sft_duration)
         if not stretches:
             continue
         expected = [t for a,b in stretches for t in range(a,b,sft_duration)]

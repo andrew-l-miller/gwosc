@@ -139,6 +139,66 @@ Once one day works, change `--days 1` to `--days 30` (and ensure the frames
 and cached flags cover 30 days). On a cluster, submit long runs through its
 batch system rather than running them on the login node.
 
+### Run many days in parallel with HTCondor
+
+On a cluster with a shared filesystem and CVMFS, use `gwosc-cw submit-sfts`
+to prepare one independent batch job per usable day. There is no need to
+write a submit file or GPS list by hand. For example, in the environment
+where LALSuite and this package are installed:
+
+```bash
+gwosc-cw submit-sfts O3a H1 \
+    --gps-start 1238770818 --days 30 \
+    --frame-dir '/cvmfs/gwosc.osgstorage.org/gwdata/{run}/strain.4k/frame.v1/{detector}' \
+    --cache-dir segments/.gwosc-cache \
+    --sft-duration 1800 --start-freq 145 --band 1 \
+    --accounting-group YOUR_ACCOUNTING_GROUP \
+    --accounting-user YOUR_ACCOUNTING_USER
+```
+
+Change the two positional arguments to select the observing run and detector.
+The placeholders `{run}`, `{detector}` (or `{ifo}`) in the frame path are
+replaced automatically. The CVMFS path shown above is the default; a local
+shared directory also works. The frame naming and segment selection
+requirements are the same as for `make-sfts`.
+
+The command prepares, but does not submit, a `daily.sub` file, a list of
+daily GPS times and expected SFT counts (`days.txt`), a copy of the covering
+segment cache and a log directory. The location is printed on screen. Set
+`--job-dir` to choose a new directory yourself. All jobs write their
+distinct daily subdirectories to the same analysis output directory.
+
+Days with no complete SFTs are omitted, and existing days are validated
+before being skipped. This means that after a failed campaign you can
+prepare a new submission containing only the remaining days. Wait for
+existing jobs to finish before preparing or submitting the same request again.
+
+| Additional option | Meaning |
+|---|---|
+| `--accounting-group`, `--accounting-user` | Your site's job accounting tags (required) |
+| `--request-cpus` | CPU cores per job (default 1) |
+| `--request-memory` | RAM in MB (default 4000) |
+| `--request-disk` | Disk in MB (default 1000) |
+| `--batch-name` | Optional name shown in the job queue |
+| `--max-jobs` | Limit preparation to the first N pending days, e.g. 1 for a pilot |
+| `--submit` | Submit the prepared jobs immediately (otherwise only prepare files) |
+
+To submit an already-prepared file manually, replace the path with the one
+printed by the command:
+
+```bash
+condor_submit -dry-run daily.dryrun /path/to/daily.sub
+condor_submit /path/to/daily.sub
+condor_q
+```
+
+The jobs inherit the active environment and do not transfer input files.
+Make sure the Python installation, repository, LALSuite executables, CVMFS,
+cache and output directory are all accessible on worker nodes. This submit
+interface currently expects paths without whitespace or special shell/Condor
+characters. Use `--online-segments` only during preparation if needed; workers
+always read the same local cache snapshot and never query the segment API.
+
 ## 5. What the command does and where the output goes
 
 For each day, the command:

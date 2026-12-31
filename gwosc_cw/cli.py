@@ -71,6 +71,31 @@ def main(argv=None):
     p.add_argument("--online-segments", action="store_true",
                    help="Allow GWOSC segment queries if no covering cache exists")
 
+    from .jobs import CVMFS_FRAME_DIR
+    p = sub.add_parser("submit-sfts", help="Prepare independent daily HTCondor SFT jobs")
+    p.add_argument("run")
+    p.add_argument("detector", choices=["H1", "L1"])
+    p.add_argument("--gps-start", type=int, required=True)
+    p.add_argument("--days", type=int, default=1)
+    p.add_argument("--frame-dir", default=CVMFS_FRAME_DIR,
+                   help="Frame directory; may include {run}, {detector} or {ifo}")
+    p.add_argument("--cache-dir", default="segments/.gwosc-cache")
+    p.add_argument("--outdir")
+    p.add_argument("--job-dir", help="New directory for submit file, job list and logs")
+    p.add_argument("--start-freq", type=float, default=145.0)
+    p.add_argument("--band", type=float, default=1.0)
+    p.add_argument("--sft-duration", type=int, default=1800)
+    p.add_argument("--accounting-group", required=True)
+    p.add_argument("--accounting-user", required=True)
+    p.add_argument("--request-cpus", type=int, default=1)
+    p.add_argument("--request-memory", type=int, default=4000, help="RAM per job in MB")
+    p.add_argument("--request-disk", type=int, default=1000, help="Disk per job in MB")
+    p.add_argument("--batch-name")
+    p.add_argument("--max-jobs", type=int, help="Limit this submission to the first N pending days")
+    p.add_argument("--online-segments", action="store_true",
+                   help="Allow segment API queries during preparation only")
+    p.add_argument("--submit", action="store_true", help="Actually call condor_submit")
+
     a = parser.parse_args(argv)
     if a.command == "create":
         create_sfdb(a.input_file, a.executable, workdir=a.workdir)
@@ -108,6 +133,17 @@ def main(argv=None):
                                      band=a.band, sft_duration=a.sft_duration,
                                      offline=not a.online_segments)
         print(f"Completed {len(days)} daily directories in {days[0].parent}")
+    elif a.command == "submit-sfts":
+        from .jobs import prepare_sft_jobs
+        prepare_sft_jobs(
+            a.run, a.detector, a.gps_start, a.days, frame_dir=a.frame_dir,
+            cache_dir=a.cache_dir, outdir=a.outdir, job_dir=a.job_dir,
+            start_freq=a.start_freq, band=a.band, sft_duration=a.sft_duration,
+            accounting_group=a.accounting_group, accounting_user=a.accounting_user,
+            request_cpus=a.request_cpus, request_memory=a.request_memory,
+            request_disk=a.request_disk, batch_name=a.batch_name, max_jobs=a.max_jobs,
+            online_segments=a.online_segments, submit=a.submit,
+        )
     elif a.command == "index":
         print(json.dumps([asdict(e) for e in index_sfdb(a.path,endian="<" if a.endian=="little" else ">")]))
     elif a.command == "roundtrip":

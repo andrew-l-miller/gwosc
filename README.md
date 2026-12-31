@@ -26,7 +26,7 @@ in how the data are processed and stored.
 |---|---|---|
 | File format | Standard LALSuite `.sft` | `.SFDB09`, used by Frequency-Hough analyses |
 | Production code | LALSuite | Original C Frequency-Hough data-preparation code |
-| Main command | `gwosc-cw make-sfts` | `gwosc-cw create` |
+| Main command | `gwosc-cw make-sfts` (or `submit-sfts` for daily batch jobs) | `gwosc-cw create` |
 | Contents | Complex Fourier coefficients and basic metadata | Complex Fourier coefficients, noise estimates, normalization and detector position/velocity |
 | Typical use | Narrowband CW searches, hardware injections, LALSuite-based analyses | Searches that use SFDBs and their stored noise and detector information |
 | Instructions | [Create SFTs](make_sfts/README.md) | [Create SFDBs](create_sfdbs/README.md) |
