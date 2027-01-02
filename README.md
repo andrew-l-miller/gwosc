@@ -40,7 +40,7 @@ These Jupyter notebooks take you through data preparation and, for SFDBs,
 show how the resulting Fourier transforms can be used in a search. Click
 a tutorial title to view the notebook on GitHub, or open it in Google Colab
 to work through it interactively. All four notebooks live in [tutorials/](tutorials/) and
-install the Python dependencies automatically in Colab. For local use, installation
+install the published Python packages from PyPI automatically in Colab. For local use, installation
 is optional.
 
 | Tutorial | What you will learn | Google Colab |
@@ -56,7 +56,18 @@ executable; the two recovery tutorials use PyHough and download an example SFDB 
 
 ## Installation
 
-Clone this repository and install the Python package in your environment:
+For normal use, install the published package in your Python environment:
+
+```bash
+python -m pip install gwosc-cw
+gwosc-cw --help
+```
+
+For SFT validation or reading, install the optional LALSuite Python bindings with
+`python -m pip install "gwosc-cw[sft]"`. The MakeSFTs command-line executable
+may require a separate Conda/IGWN installation.
+
+Clone the repository for the SFDB C backend or for development:
 
 ```bash
 git clone https://github.com/andrew-l-miller/gwosc.git
@@ -80,8 +91,8 @@ Plotting, notebooks and tests are optional:
 python -m pip install -e '.[analysis,test]'
 ```
 
-A package installation from PyPI is also possible once that version has been
-published. It does not supply the C executable.
+The SFDB-creation notebook needs a checkout for the C backend, even when the
+Python package comes from PyPI. The other notebooks do not require a checkout.
 
 ## What a typical workflow looks like
 
