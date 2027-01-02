@@ -25,6 +25,7 @@ classifiers = [
 
 [project.optional-dependencies]
 analysis = ["matplotlib", "jupyter"]
+sft = ["lalsuite"]
 test = ["pytest"]
 
 [project.scripts]
