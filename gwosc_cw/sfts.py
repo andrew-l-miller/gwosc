@@ -23,25 +23,39 @@ def fft_from_strain(strain, sample_rate, window=None):
 
 
 def _usable_segments(science, off):
-    """Subtract injection-off intervals from the sorted public DATA intervals."""
-    # Subtract injection-off segments, retaining the exact original boundaries.
-    usable = []
-    for a, b in science:
-        cursor = a
-        for x, y in off:
-            if y <= cursor:
-                continue
-            if x >= b:
-                break
-            if cursor < x:
-                usable.append((cursor, x))
-            cursor = max(cursor, y)
-            if cursor >= b:
-                break
-        if cursor < b:
-            usable.append((cursor, b))
-    return usable
+    """Legacy injection-on mask used by the CLI and job planner."""
+    from .segments import subtract_segments
+    return list(subtract_segments(science, off))
 
+
+def resolve_hardware_injection_segments(run, detector, gps_start, gps_end, *,
+                                        cache_dir="segments/.gwosc-cache", offline=False):
+    """Backward-compatible shortcut for DATA minus NO_CW_HW_INJ."""
+    from .segments import resolve_analysis_segments
+    science, selected = resolve_analysis_segments(
+        run, detector, gps_start, gps_end, selection="hardware_injection",
+        cache_dir=cache_dir, offline=offline)
+    return science, list(selected)
+
+
+def _default_outdir(run, detector, gps_start, sft_duration, start_freq, band, selection):
+    from pathlib import Path
+    name = f"{run}_{detector}_{gps_start}_{sft_duration}s_{start_freq:g}Hz_{band:g}Hz"
+    # Keep the old archive layout for the injection campaign. Never put
+    # other selection modes in that directory unless explicitly requested.
+    root = Path("hardware_sfts") if selection == "hardware_injection" else Path("sfts")/selection
+    return root/name
+
+
+def _resolve_usable(run, detector, start, end, selection, usable_segments, cache_dir, offline):
+    from .segments import merge_segments, resolve_analysis_segments
+    if selection not in ("science", "hardware_injection", "no_hardware_injection"):
+        raise ValueError("Unknown analysis segment selection: " + str(selection))
+    if usable_segments is None:
+        _, usable_segments = resolve_analysis_segments(
+            run, detector, start, end, selection=selection, cache_dir=cache_dir,
+            offline=offline)
+    return merge_segments(usable_segments, start, end)
 
 
 def _daily_stretches(usable, start, end, duration):
@@ -55,18 +69,20 @@ def _daily_stretches(usable, start, end, duration):
 def make_sfts_from_frames(run, detector, gps_start, n_days, frame_dir, *,
                           start_freq=145.0, band=1.0, sft_duration=1800,
                           cache_dir="segments/.gwosc-cache", outdir=None,
-                          offline=True):
+                          offline=True, usable_segments=None,
+                          selection="hardware_injection"):
     """Create daily SFTs from existing public 4 kHz R1 frames (e.g. CVMFS).
 
-    Use the same DATA minus NO_CW_HW_INJ mask and MakeSFTs settings as
-    the CW hardware-injection tutorial. Never copy or delete input frames.
+    Legacy default: DATA minus NO_CW_HW_INJ. Use selection="science"
+    for all DATA, or "no_hardware_injection" for injection-off data.
+    Explicit usable_segments overrides flag resolution; choose a distinct
+    outdir for custom masks. Never copy or delete input frames.
     Completed days are validated before reuse; failed days are not published.
-    Segment caches must cover the entire requested interval.
     """
     from pathlib import Path
     from tempfile import TemporaryDirectory
     import re
-    from .segments import resolve_segments, intersect_segments, merge_segments
+    from .segments import intersect_segments, merge_segments
 
     if detector not in ("H1", "L1") or not re.fullmatch(r"O[0-9]+[a-z]?", run):
         raise ValueError("Expected an observing run such as O3a and H1 or L1")
@@ -83,16 +99,10 @@ def make_sfts_from_frames(run, detector, gps_start, n_days, frame_dir, *,
     root = Path(frame_dir).expanduser().resolve()
     if not root.is_dir():
         raise FileNotFoundError(root)
-    outdir = Path(outdir if outdir is not None else
-                  f"hardware_sfts/{run}_{detector}_{gps_start}_{sft_duration}s_{start_freq:g}Hz_{band:g}Hz").resolve()
-
-    def get_mask(flag):
-        return resolve_segments(run, detector, gps_start, gps_end, dataset=dataset,
-                                flag=flag, cache_dir=cache_dir, offline=offline,
-                                public_only=True).segments
-
-    science, off = get_mask("DATA"), get_mask("NO_CW_HW_INJ")
-    usable = _usable_segments(science, off)
+    usable = _resolve_usable(run, detector, gps_start, gps_end, selection,
+                             usable_segments, cache_dir, offline)
+    outdir = Path(outdir if outdir is not None else _default_outdir(
+        run, detector, gps_start, sft_duration, start_freq, band, selection)).resolve()
 
     pattern = re.compile(rf"{detector[0]}-{detector}_GWOSC_{run}_4KHZ_R1-(\d+)-(\d+)\.gwf")
     frames = []
@@ -142,6 +152,92 @@ def make_sfts_from_frames(run, detector, gps_start, n_days, frame_dir, *,
     if not completed:
         raise RuntimeError("No complete usable SFT intervals")
     return completed
+
+
+
+def download_and_make_sfts(run, detector, gps_start, n_days, *,
+                           start_freq=145.0, band=1.0, sft_duration=1800,
+                           cache_dir="segments/.gwosc-cache", outdir=None,
+                           offline=False, usable_segments=None, download_missing=True,
+                           selection="hardware_injection"):
+    """Download public frames one day at a time and produce validated SFTs.
+
+    Existing daily SFTs are validated and reused before any strain download.
+    Missing-frame downloads use download_gwf's built-in retry policy.
+    The day's downloaded frames are removed only after SFT validation and
+    publication succeed. Failed downloads/generation retain frames for resume.
+    Set download_missing=False to use only existing SFTs (fail if a day is
+    missing); offline=True prevents segment API requests, not strain downloads.
+    Legacy default: hardware-injection times. See make_sfts_from_frames
+    for selection modes and the explicit usable_segments override.
+    Returns only the usable daily directories within the requested GPS range.
+    """
+    from pathlib import Path
+    import re
+    import shutil
+
+    if detector not in ("H1", "L1") or not re.fullmatch(r"O[0-9]+[a-z]?", run):
+        raise ValueError("Expected an observing run such as O3a and H1 or L1")
+    if min(n_days, sft_duration, band) <= 0 or not all(
+            np.isfinite(v) and np.isclose(v*sft_duration, round(v*sft_duration),
+                                          rtol=0, atol=1e-8) for v in (start_freq, band)):
+        raise ValueError("Positive days/duration/band and an aligned frequency grid required")
+    day = 86400
+    gps_end = gps_start + n_days*day
+    usable = _resolve_usable(run, detector, gps_start, gps_end, selection,
+                             usable_segments, cache_dir, offline)
+    outdir = Path(outdir if outdir is not None else _default_outdir(
+        run, detector, gps_start, sft_duration, start_freq, band, selection)).expanduser().resolve()
+    completed = []
+    for start in range(gps_start, gps_end, day):
+        end = start + day
+        stretches = _daily_stretches(usable, start, end, sft_duration)
+        if not stretches:
+            continue
+        expected = [t for a, b in stretches for t in range(a, b, sft_duration)]
+        target = outdir / f"{start}-{end}"
+        if target.is_dir():
+            _validate_daily_sfts(target, detector, expected, start_freq, band, sft_duration)
+        else:
+            if not download_missing:
+                raise FileNotFoundError(f"Missing SFT day {target}; enable download_missing to generate it")
+            # Keep resumable downloads separate for each day, not in the final output.
+            strain_dir = outdir / ".raw_frames" / target.name
+            from .download import download_gwf
+            download_gwf(f"{run}_4KHZ_R1", detector, strain_dir, start, end)
+            make_sfts_from_frames(
+                run, detector, start, 1, strain_dir,
+                start_freq=start_freq, band=band, sft_duration=sft_duration,
+                outdir=outdir, usable_segments=usable, selection=selection)
+            # Only remove this function's downloaded frames after success.
+            shutil.rmtree(strain_dir)
+        completed.append(target)
+    if not completed:
+        raise RuntimeError("No complete usable SFT intervals")
+    return completed
+
+
+
+def prepare_sfts_from_frames(run, detector, gps_start, n_days, frame_dir, *,
+                             selection="science", **kwargs):
+    """General local-frame entry point; defaults to all public DATA.
+
+    Accepts the same keyword arguments as make_sfts_from_frames.
+    Set selection explicitly for injection-on or injection-off data.
+    """
+    return make_sfts_from_frames(run, detector, gps_start, n_days, frame_dir,
+                                 selection=selection, **kwargs)
+
+
+def prepare_sfts_from_downloads(run, detector, gps_start, n_days, *,
+                                selection="science", **kwargs):
+    """General download/reuse entry point; defaults to all public DATA.
+
+    Accepts the same keyword arguments as download_and_make_sfts.
+    Set download_missing=False to validate and reuse an existing archive.
+    """
+    return download_and_make_sfts(run, detector, gps_start, n_days,
+                                  selection=selection, **kwargs)
 
 
 def _validate_daily_sfts(directory, detector, expected, start_freq, band, duration):

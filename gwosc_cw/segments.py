@@ -16,7 +16,8 @@ from create_sfdbs.convert_sciseg_file import (load_sciseg_file, convert_sciseg_f
                                                time_in_science)
 
 __all__ = ["load_sciseg_file", "convert_sciseg_file", "time_in_science",
-           "merge_segments", "intersect_segments", "resolve_segments",
+           "merge_segments", "intersect_segments", "subtract_segments", "resolve_segments",
+           "resolve_analysis_segments",
            "export_segments", "ResolvedSegments"]
 
 LOG = logging.getLogger(__name__)
@@ -79,6 +80,33 @@ def intersect_segments(left, right):
             i += 1
         else:
             j += 1
+    return tuple(result)
+
+
+
+def subtract_segments(left, right):
+    """Return the union of left minus right, as sorted half-open intervals.
+
+    Inputs may be unsorted, overlapping or adjacent. GPS bounds are
+    integer seconds, following merge_segments and intersect_segments.
+    """
+    left, right = merge_segments(left), merge_segments(right)
+    result = []
+    j = 0
+    for a, b in left:
+        cursor = a
+        while j < len(right) and right[j][1] <= cursor:
+            j += 1
+        while j < len(right) and right[j][0] < b:
+            x, y = right[j]
+            if cursor < x:
+                result.append((cursor, x))
+            cursor = max(cursor, y)
+            if cursor >= b:
+                break
+            j += 1
+        if cursor < b:
+            result.append((cursor, b))
     return tuple(result)
 
 
@@ -286,6 +314,37 @@ def resolve_segments(run, detector, start=None, end=None, *, flag="CW_CAT1",
                             coverage=[start,end], segments=rows))
     return ResolvedSegments(rows, run, detector, flag, flag, dataset, start, end,
                             "gwosc", path, (start,end))
+
+
+
+def resolve_analysis_segments(run, detector, gps_start, gps_end, *,
+                              selection="science", dataset=None,
+                              cache_dir="segments/.gwosc-cache", offline=False):
+    """Return (science, selected) public GWOSC half-open GPS intervals.
+
+    science: DATA (no hardware-injection selection).
+    hardware_injection: DATA minus NO_CW_HW_INJ.
+    no_hardware_injection: DATA intersect NO_CW_HW_INJ.
+    Only DATA is needed for the first mode. Missing flag coverage raises
+    an error rather than being treated as an empty flag.
+    """
+    if selection not in ("science", "hardware_injection", "no_hardware_injection"):
+        raise ValueError("Unknown analysis segment selection: " + str(selection))
+    dataset = dataset if dataset is not None else f"{run}_4KHZ_R1"
+
+    def get_mask(flag):
+        return resolve_segments(run, detector, gps_start, gps_end,
+                                dataset=dataset, flag=flag,
+                                cache_dir=cache_dir, offline=offline,
+                                public_only=True).segments
+
+    science = get_mask("DATA")
+    if selection == "science":
+        return science, science
+    off = get_mask("NO_CW_HW_INJ")
+    selected = (subtract_segments(science, off) if selection == "hardware_injection"
+                else intersect_segments(science, off))
+    return science, selected
 
 
 def export_segments(result, output):
