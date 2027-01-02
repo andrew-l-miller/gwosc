@@ -30,14 +30,14 @@ in how the data are processed and stored.
 | Contents | Complex Fourier coefficients and basic metadata | Complex Fourier coefficients, noise estimates, normalization and detector position/velocity |
 | Typical use | Narrowband CW searches, hardware injections, LALSuite-based analyses | Searches that use SFDBs and their stored noise and detector information |
 | Instructions | [Create SFTs](make_sfts/README.md) | [Create SFDBs](create_sfdbs/README.md) |
+| Tutorial | [Generate and inspect SFTs](tutorials/make_SFTs.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/make_SFTs.ipynb) | [Create and validate SFDBs](tutorials/crea_sfdbs.ipynb) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/crea_sfdbs.ipynb) |
 
 An SFDB can contain many FFT records. The two formats are not directly
 interchangeable: choose the format expected by your search software.
 
-## Tutorials
+## Signal recovery tutorials
 
-These Jupyter notebooks take you through data preparation and, for SFDBs,
-show how the resulting Fourier transforms can be used in a search. Click
+These Jupyter notebooks show how SFDBs can be used in a search. Click
 a tutorial title to view the notebook on GitHub, or open it in Google Colab
 to work through it interactively. All four notebooks live in [tutorials/](tutorials/) and
 install the published Python packages from PyPI automatically in Colab. For local use, installation
@@ -45,8 +45,6 @@ is optional.
 
 | Tutorial | What you will learn | Google Colab |
 |---|---|---|
-| [Generate and inspect SFTs](tutorials/make_SFTs.ipynb) | Download GWOSC strain, generate SFTs with LALSuite, estimate the noise spectrum and inspect spectrograms. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/make_SFTs.ipynb) |
-| [Create and validate SFDBs](tutorials/crea_sfdbs.ipynb) | Prepare GWOSC frames and science segments, create SFDBs with the C code, and check their spectra and noise statistics. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/crea_sfdbs.ipynb) |
 | [Recover a continuous wave with the Frequency Hough](tutorials/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) | Inject a CW into real SFDB data, correct for the detector's motion and recover the signal with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/inject_CW_into_SFDBs_and_recover_with_FH.ipynb) |
 | [Recover transient signals with the Generalized Frequency Hough](tutorials/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) | Inject an inspiral and a spinning-down transient CW into real SFDB data and search for them with PyHough. | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andrew-l-miller/gwosc/blob/main/tutorials/injecting_tCW_into_SFDB_and_recover_with_GFH.ipynb) |
 
