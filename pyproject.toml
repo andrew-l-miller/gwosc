@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "gwosc-cw"
-version = "0.0.5"
+version = "0.0.6"
 license = "MIT"
 authors = [
   { name = "Andrew L. Miller", email = "andrew.miller.ligo@gmail.com" },
