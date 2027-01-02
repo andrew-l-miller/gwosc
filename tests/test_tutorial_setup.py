@@ -77,11 +77,12 @@ class TestTutorialSetup(unittest.TestCase):
                     exec(code(name, "INSTALL_PACKAGES = IN_COLAB"), ns)
                     args = run.call_args.args[0]
                     self.assertEqual(args[:4], [sys.executable, "-m", "pip", "install"])
-                    self.assertIn(str(self.repo), args)
+                    self.assertNotIn(str(self.repo), args)
+                    self.assertIn("gwosc-cw[sft]>=0.0.5" if name == NAMES[0] else "gwosc-cw>=0.0.5", args)
                     if name == NAMES[0]:
                         self.assertIn("pyfstat", args)
                     if name in NAMES[2:]:
-                        self.assertIn("git+https://github.com/andrew-l-miller/pyhough.git", args)
+                        self.assertIn("pyhough>=0.3.0", args)
 
     def test_sfdb_backend_and_input_paths(self):
         os.chdir(self.repo/"tutorials")
