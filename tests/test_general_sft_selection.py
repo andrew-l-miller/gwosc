@@ -1,11 +1,14 @@
+import json
 import random
+import sys
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 from gwosc_cw.segments import subtract_segments, resolve_analysis_segments
 from gwosc_cw import sfts
-import test_download_and_make_sfts as campaign
+from types import SimpleNamespace
 
 
 class TestSegmentSubtraction(unittest.TestCase):
@@ -33,7 +36,32 @@ class TestSegmentSubtraction(unittest.TestCase):
 
 
 class TestGeneralPreparation(unittest.TestCase):
-    setUp = campaign.TestDownloadAndMakeSFTs.setUp
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.start = 1238166018
+        self.end = self.start + 86400
+        self.cache = self.root/"cache"
+        self.cache.mkdir()
+        self.out = self.root/"out"
+        self.target = self.out/f"{self.start}-{self.end}"
+        self.raw = self.out/".raw_frames"/self.target.name
+        # No network or requests dependency in these orchestration tests.
+        self.download = Mock()
+        fake_download = patch.dict(sys.modules, {
+            "gwosc_cw.download": SimpleNamespace(download_gwf=self.download)
+        })
+        fake_download.start()
+        self.addCleanup(fake_download.stop)
+        for flag, rows in {
+            "L1_DATA": [[self.start, self.start+7200]],
+            "L1_NO_CW_HW_INJ": [[self.start+1800, self.start+3600]],
+        }.items():
+            (self.cache/f"O3a_O3a_4KHZ_R1_{flag}_test.json").write_text(
+                json.dumps(dict(run="O3a", detector="L1", flag=flag,
+                                dataset="O3a_4KHZ_R1",
+                                coverage=[self.start,self.end], segments=rows)))
 
     def test_modes_and_science_without_off_flag(self):
         def resolve(selection):
