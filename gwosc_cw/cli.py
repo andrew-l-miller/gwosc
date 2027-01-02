@@ -71,7 +71,7 @@ def main(argv=None):
     p.add_argument("--online-segments", action="store_true",
                    help="Allow GWOSC segment queries if no covering cache exists")
 
-    from .jobs import CVMFS_FRAME_DIR
+    from .jobs import CVMFS_FRAME_DIR, IGWN_ENV
     p = sub.add_parser("submit-sfts", help="Prepare independent daily HTCondor SFT jobs")
     p.add_argument("run")
     p.add_argument("detector", choices=["H1", "L1"])
@@ -89,7 +89,18 @@ def main(argv=None):
     p.add_argument("--accounting-user", required=True)
     p.add_argument("--request-cpus", type=int, default=1, help="CPU cores per job (default 1)")
     p.add_argument("--request-memory", type=int, default=4000, help="RAM per job in MB")
-    p.add_argument("--request-disk", type=int, help="Disk per job in MB (omit to use site default)")
+    p.add_argument("--backend", choices=["shared", "distributed"], default="shared",
+                   help="Shared filesystem (CNAF) or distributed IGWN file transfers")
+    p.add_argument("--igwn-env", default=IGWN_ENV,
+                   help="Versioned CVMFS environment for distributed jobs")
+    p.add_argument("--include-sites",
+                   help="Distributed only: comma-separated GLIDEIN_Site names to allow")
+    p.add_argument("--exclude-sites",
+                   help="Distributed only: comma-separated GLIDEIN_Site names to exclude")
+    p.add_argument("--max-retries", type=int,
+                   help="Distributed only: retries after failed exits (0 disables; omit for site default)")
+    p.add_argument("--request-disk", type=int,
+                   help="Disk in MB (distributed default 1000; shared uses site default)")
     p.add_argument("--primary-unix-group", help="Unix group (default: CONDOR_SHARE if set)")
     spool = p.add_mutually_exclusive_group()
     spool.add_argument("--spool", dest="spool", action="store_true", default=None,
@@ -154,6 +165,9 @@ def main(argv=None):
             primary_unix_group=a.primary_unix_group, spool=a.spool,
             schedd=a.schedd, check_queue=a.check_queue,
             online_segments=a.online_segments, submit=a.submit,
+            backend=a.backend, igwn_env=a.igwn_env,
+            include_sites=a.include_sites, exclude_sites=a.exclude_sites,
+            max_retries=a.max_retries,
         )
     elif a.command == "index":
         print(json.dumps([asdict(e) for e in index_sfdb(a.path,endian="<" if a.endian=="little" else ">")]))

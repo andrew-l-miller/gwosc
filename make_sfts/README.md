@@ -151,7 +151,10 @@ Once one day works, change `--days 1` to `--days 30` (and ensure the frames
 and cached flags cover 30 days). On a cluster, submit long runs through its
 batch system rather than running them on the login node.
 
-### Run many days in parallel with HTCondor
+### Run many days in parallel with HTCondor (shared filesystem)
+
+The default backend, `--backend shared`, is intended for sites such as CNAF.
+For the international IGWN pool, use the distributed backend below instead.
 
 On a cluster with a shared filesystem and CVMFS, use `gwosc-cw submit-sfts`
 to prepare one independent batch job per usable day. There is no need to
@@ -245,6 +248,197 @@ interface currently expects paths without whitespace or special shell/Condor
 characters. Use `--online-segments` only during preparation if needed; workers
 always read the same local cache snapshot and never query the segment API.
 
+### Run on the distributed IGWN pool (Caltech OSG access point)
+
+On the distributed pool, a job can run at another computing centre. Its
+worker does not necessarily see your home directory or the local CIT strain
+archive. Use `--backend distributed` to send the small Python code archive and
+segment snapshots with each job. The worker reads the public frame files
+directly from CVMFS, uses a versioned IGWN Conda environment, and returns
+only its validated daily SFT directory. No virtual environment or strain
+frames are transferred from your home directory.
+
+This backend is intended for access points supporting HTCondor file
+transfers, including `ldas-osg.ligo.caltech.edu`. It requires HTCondor
+support for `when_to_transfer_output = ON_SUCCESS`, and worker access to
+the public GWOSC and IGWN software CVMFS repositories. The default
+environment is `igwn-py312-20261216`; use `--igwn-env` to choose another
+versioned environment (not the moving `igwn` alias).
+The selected environment needs NumPy, requests, and LALPulsar (both Python
+bindings and the `lalpulsar_MakeSFTs` executable).
+
+The submit file asks HTCondor to match only workers that advertise both
+required CVMFS repositories:
+
+```condor
+requirements = (TARGET.HAS_CVMFS_gwosc_osgstorage_org =?= true) && (TARGET.HAS_CVMFS_software_igwn_org =?= true)
+```
+
+Both attributes must be explicitly true. Workers with missing or false
+attributes are excluded. The normal platform, resource, file-transfer
+and pool requirements still apply. There is no fixed list of computing
+centres. To see which sites currently advertise both repositories, run
+this on the distributed access point:
+
+```bash
+condor_status -constraint '(HAS_CVMFS_gwosc_osgstorage_org =?= true) && (HAS_CVMFS_software_igwn_org =?= true)' -af GLIDEIN_Site | sort | uniq -c | sort -nr
+```
+
+The counts are advertised slots, not a guarantee of available CPUs or
+readable frames. The access point itself does not have to mount the
+GWOSC data repository: workers read the frames, not the submit host.
+The shared-filesystem (CNAF) backend is unchanged.
+
+Some sites advertise CVMFS but cannot read the frame contents. You can
+temporarily exclude such a site or restrict jobs to selected sites.
+These options apply only to the distributed backend:
+
+| Option | Meaning |
+|---|---|
+| `--exclude-sites IN2P3` | Do not run on IN2P3 |
+| `--include-sites NIKHEF,PIC` | Run only on Nikhef or PIC |
+| `--max-retries 1` | Retry a failed exit at most once (two attempts total) |
+
+Use the site names reported by `condor_status -af GLIDEIN_Site`. Lists
+are comma-separated and case-insensitive; you can combine an include
+list and a disjoint exclude list. Workers that do not advertise a known
+site are excluded whenever either filter is requested. With no site
+filter, matching is unchanged. With no retry option, HTCondor's site
+default is unchanged; `--max-retries 0` disables automatic retries after
+failed exits. Evictions or other infrastructure events may still result
+in additional starts. Retry limits do not guarantee a different site on
+the next attempt. Successful SFT transfer still requires exit code zero.
+
+For example, if a site repeatedly fails, let outstanding jobs finish
+and run the submission command again with `--exclude-sites IN2P3
+--max-retries 1`. Keep exactly the same output directory and GPS grid.
+The planner will validate and skip existing days and skip jobs already
+in the queue. Do not submit the same work simultaneously from different
+schedulers. These options affect newly prepared jobs only.
+
+Check failure counts, rather than assuming that every job in the DONE
+column was successful:
+
+```bash
+condor_history CLUSTER -af JobStatus ExitCode | sort | uniq -c
+```
+
+Replace `CLUSTER` with the numeric cluster ID. A completed job with
+nonzero exit code failed; inspect its error log. Remove a site exclusion
+once the problem is resolved. Do not permanently blacklist any site.
+
+
+1. Connect to the distributed access point and activate the submit-side
+   installation of this repository.
+
+   ```bash
+   ssh andrewlawrence.miller@ldas-osg.ligo.caltech.edu
+   hostname -f
+   condor_config_val COLLECTOR_HOST
+   condor_version
+   cd ~/codes/gwosc
+   source ~/venvs/gwosc-sfts/bin/activate
+   gwosc-cw submit-sfts --help
+   ```
+
+   Replace the example username and repository/virtual-environment paths
+   with your own. If the package is not installed yet, create a virtual
+   environment using the active IGWN environment and install it as described
+   in section 1. The environment on the access point is used only for
+   planning and validating returned SFTs; workers use CVMFS.
+
+2. Cache both Livingston flags once for the full 30 days. If you already
+   have the two covering JSON files, reuse them; no API request is needed.
+
+   ```bash
+   for flag in DATA NO_CW_HW_INJ; do
+       gwosc-cw download-segments O3a L1 \
+           --dataset O3a_4KHZ_R1 --flag "$flag" --public-only \
+           --gps-start 1238770818 --gps-end 1241362818 \
+           --cache-dir ~/gwosc-segment-cache
+   done
+   ```
+
+3. Submit a single usable day as a pilot. Use a dedicated output location
+   to avoid collisions with any CIT-local jobs submitted to another
+   scheduler. The example accounting tag was used for test jobs at CIT;
+   confirm the appropriate approved tag for the O3 CW analysis with your
+   working group before running production.
+
+   ```bash
+   gwosc-cw submit-sfts O3a L1 \
+       --backend distributed \
+       --gps-start 1238770818 --days 30 \
+       --frame-dir '/cvmfs/gwosc.osgstorage.org/gwdata/{run}/strain.4k/frame.v1/{detector}' \
+       --cache-dir ~/gwosc-segment-cache \
+       --outdir ~/igwn-sfts/O3a_L1_1238770818_1800s_145Hz_1Hz \
+       --sft-duration 1800 --start-freq 145 --band 1 \
+       --igwn-env igwn-py312-20261216 \
+       --accounting-group ligo.dev.o4.cw.explore.test \
+       --accounting-user andrewlawrence.miller \
+       --request-cpus 1 --request-memory 4000 --request-disk 1000 \
+       --max-jobs 1 --submit
+   ```
+
+   Omit `--submit` (optionally add `--check-queue`) to inspect the generated
+   submit file without submitting. The full 30-day request here determines
+   the segment coverage; `--max-jobs 1` selects only the first pending
+   usable day. The default disk request for distributed jobs is 1000 MB.
+
+4. Check the job with `condor_q` and inspect the output and error logs
+   under the printed job directory. After completion check the exit code
+   with `condor_history CLUSTER.PROCESS -af JobStatus ExitCode` (expect 4
+   and 0). Check that the daily directory has returned:
+
+   ```bash
+   find ~/igwn-sfts/O3a_L1_1238770818_1800s_145Hz_1Hz -name '*.sft' | head
+   ```
+
+   Compare the pilot's coefficients, timestamps and frequency grid with
+   a locally generated SFT set if available.
+
+5. Submit the rest using the same command as step 3, **removing only
+   `--max-jobs 1`**. It checks the live queue and revalidates returned days
+   automatically. Jobs in idle, running, held, or output-transfer states
+   are not resubmitted. The check covers the selected scheduler only;
+   do not submit the same output from multiple schedulers simultaneously.
+
+Each job transfers a small `source.zip` containing the Python packages
+actually used by the planner, along with the two segment JSON files and a
+shell wrapper. It activates CVMFS Conda inside the job, uses the same
+`make-sfts` implementation, checks the expected count, and transfers the
+day directory by name on successful exit. Worker-local temporary files,
+source code and frames are not returned. The submit file uses no
+`getenv = True`, `primary_unix_group`, or CNAF spooling. Do not supply
+`--spool` or `--primary-unix-group` for distributed jobs.
+
+An interrupted output transfer can leave an incomplete destination. If no
+job is still queued for that day and validation fails, inspect the logs and
+move the incomplete daily directory aside before resubmitting. Never
+delete a directory while its job is still transferring. A failed execution
+does not count as a completed day. Use `condor_q -better-analyze
+CLUSTER.PROCESS` for scheduling problems and `condor_q CLUSTER.PROCESS -af
+HoldReason` for held jobs. Check the job's error log for environment or
+frame-read problems. At startup the worker prints its hostname and frame
+directory, then checks that the directory exists and is readable and
+searchable. If not, it exits with an error before generating SFTs.
+The existing frame-coverage and checksum checks still apply: advertising
+CVMFS or accessing the directory is not proof that every frame can be read.
+Python output is unbuffered and the wrapper reports each major step, so
+progress is written promptly. HTCondor may nonetheless deliver stdout and
+stderr only after execution; `condor_tail` is not guaranteed to work on a
+remote site.
+
+The requirements and wrapper are written when a job description is
+prepared. After updating the package, prepare a new job description rather
+than reusing an old `daily.sub`. Jobs already submitted are not modified.
+Keep the same `--outdir` and full GPS range to reuse the successful pilot
+and avoid duplicate jobs.
+
+See the [IGWN computing guide](https://computing.docs.ligo.org/guide/) and
+[HTCondor file-transfer documentation](https://htcondor.readthedocs.io/en/latest/users-manual/file-transfer.html)
+for more background.
+
 ## 5. What the command does and where the output goes
 
 For each day, the command:
@@ -287,6 +481,38 @@ the mask. You can archive the results and copy them back to your laptop:
 ```bash
 tar -czf hardware_sfts.tar.gz hardware_sfts/
 ```
+
+### Investigating smaller frame caches
+
+Currently, each MakeSFTs invocation receives all frames overlapping its
+GPS day, even when the chosen science stretch is short. LALSuite can
+open a frame from the cache before reading the requested stretch. A bad
+unrelated frame may therefore cause a failure. A smaller cache would
+contain only the frames that overlap the actual stretch, including
+frames crossing its boundaries.
+
+We do not change the production cache here: the exact coefficients need
+to be checked with real frames and the installed LALSuite version before
+making that change. A separate diagnostic compares the current daily
+cache with a stretch-only cache for the same interval, using identical
+window, high-pass filter, checksum, frequency grid and FFT duration:
+
+```bash
+python -m make_sfts.compare_frame_caches O3a L1 \
+    --frame-dir /loscdata/archive/O3a/O3a_4KHZ_R1/STRAIN_GWF/L1 \
+    --day-start 1248879618 --gps-start 1248938388 --gps-end 1248943788 \
+    --sft-duration 1800 --start-freq 145 --band 1
+```
+
+Run this in the same versioned IGWN environment on a machine where the
+frames really are readable, with this repository installed. The example
+directory is the CIT-local archive; change it to the available public
+frame path if necessary. The test uses temporary files, validates both
+sets of SFTs, and requires exact equality of every complex Fourier
+coefficient. It does not write into the campaign output. Repeat with
+different days, gaps, stretches crossing frame boundaries and other
+SFT settings before adopting a new cache policy. A single PASS is
+evidence for that test stretch only, not a universal equivalence proof.
 
 ## 6. Use the Python functions instead
 

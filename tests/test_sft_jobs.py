@@ -2,6 +2,9 @@ import json
 import os
 import subprocess
 import tempfile
+import shutil
+import sys
+from zipfile import ZipFile
 import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock, call
@@ -75,6 +78,9 @@ class TestDailySFTJobs(unittest.TestCase):
             self.assertIn(expected, text)
         self.assertNotIn("--online-segments", text)
         self.assertNotIn("-m gwosc_cw.cli", text)
+        self.assertNotIn("HAS_CVMFS_", text)
+        self.assertNotIn("requirements =", text)
+        self.assertNotIn("max_retries =", text)
 
     def test_submit_is_explicit_and_can_limit_to_one_job(self):
         with patch("gwosc_cw.jobs.subprocess.run", return_value=Mock(stdout="[]")) as submit:
@@ -180,6 +186,236 @@ class TestDailySFTJobs(unittest.TestCase):
         self.assertEqual(kwargs["schedd"], "scheduler")
         self.assertTrue(kwargs["check_queue"])
         self.assertFalse(kwargs["submit"])
+
+    def test_distributed_submit_and_source_snapshot(self):
+        with patch.dict(os.environ, {"CONDOR_SHARE": "virgo"}), \
+                patch("gwosc_cw.jobs.shutil.which", return_value=None), \
+                patch("gwosc_cw.jobs.subprocess.run", return_value=Mock(stdout="[]")) as run:
+            sub = self.prepare(backend="distributed", max_jobs=1, submit=True)
+        self.assertEqual(run.call_args, call(["condor_submit", str(sub)], check=True, cwd=self.job))
+        day = f"{self.start}-{self.start+86400}"
+        self.assertEqual((self.job/"days.txt").read_text(), f"{self.start} 3 {day}\n")
+        text = sub.read_text()
+        for line in (
+            "accounting_group = test.group", "should_transfer_files = YES",
+            "when_to_transfer_output = ON_SUCCESS", "success_exit_code = 0",
+            "transfer_output_files = $(day)", f"initialdir = {self.out}",
+            f"transfer_input_files = {self.job/'source.zip'},{self.job/'segments'}",
+            'igwn-py312-20261216', f'+GWOSCSFTOutputDir = "{self.out}"',
+            "+GWOSCSFTGPS = $(gps)", "request_disk = 1000MB",
+            "queue gps, expected, day from",
+        ):
+            self.assertIn(line, text)
+        requirements = [line for line in text.splitlines() if line.startswith("requirements =")]
+        self.assertEqual(requirements, [
+            "requirements = (TARGET.HAS_CVMFS_gwosc_osgstorage_org =?= true)"
+            " && (TARGET.HAS_CVMFS_software_igwn_org =?= true)"
+        ])
+        self.assertNotIn("max_retries =", text)  # preserve site default
+        for line in ("getenv", "primary_unix_group", "--online-segments"):
+            self.assertNotIn(line, text)
+        with ZipFile(self.job/"source.zip") as archive:
+            names = archive.namelist()
+            for module in ("gwosc_cw/cli.py", "gwosc_cw/sfts.py",
+                           "make_sfts/utils.py", "create_sfdbs/read_sfdb.py"):
+                self.assertIn(module, names)
+            self.assertTrue(all(name.endswith(".py") for name in names))
+        for source in self.cache.iterdir():
+            self.assertEqual((self.job/"segments"/source.name).read_bytes(), source.read_bytes())
+
+    def test_distributed_site_filters_and_explicit_retries(self):
+        sub = self.prepare(backend="distributed", include_sites="NIKHEF, pic",
+                           exclude_sites="IN2P3, RAL", max_retries=0)
+        text = sub.read_text()
+        requirements = [line for line in text.splitlines() if line.startswith("requirements =")]
+        self.assertEqual(requirements, [
+            'requirements = (TARGET.HAS_CVMFS_gwosc_osgstorage_org =?= true)'
+            ' && (TARGET.HAS_CVMFS_software_igwn_org =?= true)'
+            ' && isString(TARGET.GLIDEIN_Site) && (TARGET.GLIDEIN_Site =!= "")'
+            ' && (stringListIMember(TARGET.GLIDEIN_Site, "NIKHEF,PIC", ",") =?= true)'
+            ' && (stringListIMember(TARGET.GLIDEIN_Site, "IN2P3,RAL", ",") =?= false)'
+        ])
+        self.assertIn("max_retries = 0\n", text)
+        self.assertIn("success_exit_code = 0", text)
+        self.assertIn("when_to_transfer_output = ON_SUCCESS", text)
+
+    def test_exclude_only_and_nonzero_retries(self):
+        sub = self.prepare(backend="distributed", exclude_sites="IN2P3", max_retries=3)
+        text = sub.read_text()
+        self.assertIn('stringListIMember(TARGET.GLIDEIN_Site, "IN2P3", ",") =?= false', text)
+        self.assertNotIn('stringListIMember(TARGET.GLIDEIN_Site, "IN2P3", ",") =?= true', text)
+        self.assertIn("max_retries = 3\n", text)
+
+    def test_invalid_site_filters_and_retries_fail_before_submission(self):
+        invalid = [
+            {"include_sites": "IN2P3", "exclude_sites": "in2p3"},
+            {"exclude_sites": 'IN2P3") || true'},
+            {"include_sites": "PIC,"},
+            {"exclude_sites": ""},
+            {"max_retries": -1},
+            {"max_retries": 1.5},
+            {"max_retries": True},
+        ]
+        for kwargs in invalid:
+            with self.subTest(kwargs=kwargs), patch("gwosc_cw.jobs.subprocess.run") as run:
+                with self.assertRaises(ValueError):
+                    self.prepare(backend="distributed", submit=True, **kwargs)
+                run.assert_not_called()
+                self.assertFalse(self.job.exists())
+
+    def test_shared_rejects_distributed_only_options(self):
+        for kwargs in ({"include_sites": "PIC"}, {"exclude_sites": "IN2P3"}, {"max_retries": 0}):
+            with self.subTest(kwargs=kwargs), patch("gwosc_cw.jobs.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "require the distributed backend"):
+                    self.prepare(submit=True, **kwargs)
+                run.assert_not_called()
+                self.assertFalse(self.job.exists())
+
+    def test_distributed_frame_path_need_not_exist_on_submit_host(self):
+        self.frames.rmdir()
+        sub = self.prepare(backend="distributed", max_jobs=1)
+        self.assertIn(str(self.frames), sub.read_text())
+
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_distributed_worker_rejects_bad_frame_directory(self):
+        self.prepare(backend="distributed", max_jobs=1)
+        scratch = self.root/"worker"
+        scratch.mkdir()
+        regular_file = self.root/"not-a-directory"
+        regular_file.touch()
+        # No source archive or Conda setup is needed: the worker must fail
+        # before starting either of them if the frame path is unusable.
+        for path in (self.root/"missing", regular_file):
+            with self.subTest(path=path):
+                result = subprocess.run(
+                    ["bash", str(self.job/"run_sfts.sh"), "O3a", "H1",
+                     str(self.start), "3", f"{self.start}-{self.start+86400}",
+                     str(path), "1800", "145", "1", "igwn-py312-20261216"],
+                    cwd=scratch, env=dict(os.environ, _CONDOR_SCRATCH_DIR=str(scratch)),
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"Frame directory: {path}", result.stdout)
+                self.assertIn(f"ERROR: Frame directory is missing or inaccessible on this worker: {path}",
+                              result.stderr)
+                self.assertNotIn("Activating IGWN environment", result.stdout)
+                self.assertFalse(any(scratch.iterdir()))
+
+    def test_distributed_queued_days_and_partial_transfer(self):
+        day = self.out/f"{self.start}-{self.start+86400}"
+        day.mkdir(parents=True)
+        existing = self.out/f"{self.start+2*86400}-{self.start+3*86400}"
+        existing.mkdir()
+        ads = [
+            {"GWOSCSFTOutputDir": str(self.out), "GWOSCSFTGPS": self.start,
+             "JobStatus": 5, "ClusterId": 1, "ProcId": 0},
+            {"GWOSCSFTOutputDir": str(self.out), "GWOSCSFTGPS": self.start+3*86400,
+             "JobStatus": 3},
+        ]
+        with patch("gwosc_cw.jobs._validate_daily_sfts") as validate, \
+                patch("gwosc_cw.jobs.subprocess.run", return_value=Mock(stdout=json.dumps(ads))):
+            self.prepare(backend="distributed", check_queue=True,
+                         exclude_sites="IN2P3", max_retries=1)
+        self.assertEqual(validate.call_args.args[0], existing)
+        self.assertEqual(validate.call_count, 1)
+        start = self.start+3*86400
+        self.assertEqual((self.job/"days.txt").read_text(), f"{start} 1 {start}-{start+86400}\n")
+
+    def test_distributed_rejects_cnaf_settings_and_unpinned_environment(self):
+        for kwargs in ({"spool": True}, {"primary_unix_group": "virgo"},
+                       {"igwn_env": "igwn"}):
+            with self.assertRaises(ValueError):
+                self.prepare(backend="distributed", **kwargs)
+            self.assertFalse(self.job.exists())
+
+    def test_distributed_queue_metadata_fails_closed(self):
+        ads = [{"GWOSCSFTOutputDir": str(self.out), "JobStatus": 1}]
+        with patch("gwosc_cw.jobs.subprocess.run", return_value=Mock(stdout=json.dumps(ads))):
+            with self.assertRaisesRegex(RuntimeError, "Cannot identify queued distributed"):
+                self.prepare(backend="distributed", submit=True)
+        self.assertFalse(self.job.exists())
+
+    def test_distributed_cli_forwards_backend(self):
+        from gwosc_cw.cli import main
+        with patch("gwosc_cw.jobs.prepare_sft_jobs") as prepare:
+            main(["submit-sfts", "O3a", "L1", "--gps-start", str(self.start),
+                  "--accounting-group", "group", "--accounting-user", "user",
+                  "--backend", "distributed", "--igwn-env", "igwn-py312-20261216",
+                  "--include-sites", "NIKHEF,PIC", "--exclude-sites", "IN2P3",
+                  "--max-retries", "0"])
+        self.assertEqual(prepare.call_args.kwargs["backend"], "distributed")
+        self.assertEqual(prepare.call_args.kwargs["igwn_env"], "igwn-py312-20261216")
+        self.assertEqual(prepare.call_args.kwargs["include_sites"], "NIKHEF,PIC")
+        self.assertEqual(prepare.call_args.kwargs["exclude_sites"], "IN2P3")
+        self.assertEqual(prepare.call_args.kwargs["max_retries"], 0)
+
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_transferred_worker_runs_offline_with_mock_lal(self):
+        # Simulate Condor input transfer to a clean scratch directory. Replace
+        # only CVMFS activation and LAL binaries/bindings with lightweight fakes.
+        self.prepare(backend="distributed", max_jobs=1)
+        scratch = self.root/"worker"
+        scratch.mkdir()
+        shutil.copytree(self.job/"segments", scratch/"segments")
+        shutil.copy2(self.job/"source.zip", scratch/"source.zip")
+        for start in (self.start-100, self.start+3996):
+            (self.frames/f"H-H1_GWOSC_O3a_4KHZ_R1-{start}-4096.gwf").write_bytes(b"frame")
+        fake_bin = self.root/"bin"
+        fake_bin.mkdir()
+        exe = fake_bin/"lalpulsar_MakeSFTs"
+        exe.write_text(f"#!{sys.executable}\n" + """
+import sys
+from pathlib import Path
+args = sys.argv
+def get(flag):
+    return args[args.index(flag)+1]
+start, end = int(get("--gps-start-time")), int(get("--gps-end-time"))
+for gps in range(start, end, int(get("--sft-duration"))):
+    (Path(get("--sft-write-path")) / f"{gps}.sft").write_text(str(gps))
+""")
+        exe.chmod(0o755)
+        fake_conda = self.root/"conda.sh"
+        fake_conda.write_text('conda() { :; }\n')
+        worker = (self.job/"run_sfts.sh").read_text().replace(
+            "/cvmfs/software.igwn.org/conda/etc/profile.d/conda.sh", str(fake_conda))
+        (scratch/"run_sfts.sh").write_text(worker)
+        with ZipFile(scratch/"source.zip", "a") as archive:
+            archive.writestr("lalpulsar.py", """
+from glob import glob
+from pathlib import Path
+from types import SimpleNamespace as NS
+import numpy as np
+import os
+import sys
+assert os.environ.get("PYTHONUNBUFFERED") == "1"
+assert sys.stdout.write_through
+def SFTdataFind(pattern, constraints):
+    files = sorted(glob(pattern))
+    return NS(length=len(files), files=files)
+def LoadMultiSFTs(catalog, lo, hi):
+    rows = [NS(name="H1", epoch=float(Path(f).read_text()), deltaF=1/1800,
+               f0=145, data=NS(data=np.ones(1800, dtype=complex)))
+            for f in catalog.files]
+    return NS(length=1, data=[NS(length=len(rows), data=rows)])
+""")
+        env = dict(os.environ, PATH=str(fake_bin)+os.pathsep+str(Path(sys.executable).parent)
+                   +os.pathsep+os.environ["PATH"], _CONDOR_SCRATCH_DIR=str(scratch))
+        day = f"{self.start}-{self.start+86400}"
+        # Bypass this test class's which() mock to find bash on the real PATH.
+        args = ["bash", str(scratch/"run_sfts.sh"), "O3a", "H1", str(self.start), "3",
+                day, str(self.frames), "1800", "145", "1", "igwn-py312-20261216"]
+        result = subprocess.run(args, cwd=scratch, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+        for message in ("Frame directory:", "Activating IGWN environment:",
+                        "Unpacking transferred Python source", "Starting SFT generation",
+                        "Validated output for transfer"):
+            self.assertIn(message, result.stdout)
+        self.assertEqual(len(list((scratch/day).glob("*.sft"))), 3)
+        self.assertFalse((self.out/day).exists())  # no shared filesystem writes
+        # A different expected count must fail instead of claiming success.
+        args[5] = "4"
+        failed = subprocess.run(args, cwd=scratch, env=env, capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("Expected 4 SFTs, got 3", failed.stderr)
 
     def test_invalid_existing_day_fails(self):
         (self.out/f"{self.start}-{self.start+86400}").mkdir(parents=True)

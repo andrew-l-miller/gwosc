@@ -164,3 +164,5 @@ Publishing for this repository and `release.yml` with environment `pypi`;
 ensure the version in `pyproject.toml` has not already been released.
 Publish GWOSC-CW before releasing any PyHough version that requires its new
 namespace.
+
+For batch SFT production, the [SFT guide](make_sfts/README.md#run-many-days-in-parallel-with-htcondor-shared-filesystem) covers both CNAF-style shared filesystems and the [distributed IGWN pool](make_sfts/README.md#run-on-the-distributed-igwn-pool-caltech-osg-access-point).
